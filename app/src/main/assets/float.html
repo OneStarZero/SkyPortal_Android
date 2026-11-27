@@ -29,76 +29,34 @@ body {
   overflow: hidden;
 }
 
-.header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 14px;
-}
-.title {
-  color: #00E5FF;
-  font-weight: 700;
-  font-size: 15px;
-}
+.header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+.title { color: #00E5FF; font-weight: 700; font-size: 15px; }
 .actions { display: flex; gap: 8px; }
 .btn-sm {
-  background: rgba(0, 229, 255, 0.1);
-  border: 1px solid #00E5FF;
-  color: #00E5FF;
-  padding: 6px 10px;
-  border-radius: 10px;
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
+  background: rgba(0, 229, 255, 0.1); border: 1px solid #00E5FF; color: #00E5FF;
+  padding: 6px 10px; border-radius: 10px; font-size: 12px; font-weight: 700; cursor: pointer;
   transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
 }
-.btn-sm:active {
-  transform: scale(0.92);
-  background: rgba(0, 229, 255, 0.2);
-}
+.btn-sm:active { transform: scale(0.92); background: rgba(0, 229, 255, 0.2); }
 
-.tabs {
-  display: flex;
-  gap: 10px;
-  margin-bottom: 12px;
-}
+.tabs { display: flex; gap: 10px; margin-bottom: 12px; }
 .tab {
-  flex: 1;
-  text-align: center;
-  padding: 10px;
-  border-radius: 14px;
-  background: rgba(255,255,255,0.04);
-  color: var(--text-sub);
-  font-size: 13px;
-  font-weight: 700;
-  border: 1px solid transparent;
-  cursor: pointer;
-  transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  flex: 1; text-align: center; padding: 10px; border-radius: 14px;
+  background: rgba(255,255,255,0.04); color: var(--text-sub); font-size: 13px; font-weight: 700; border: 1px solid transparent;
+  cursor: pointer; transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
 }
 .tab:active { transform: scale(0.95); }
 .tab.active.avail { background: var(--green-glow); color: var(--green-main); border-color: var(--green-main); }
 .tab.active.dis { background: var(--red-glow); color: var(--red-main); border-color: var(--red-main); }
 
-.list {
-  max-height: 350px;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding-bottom: 8px;
-}
+.list { max-height: 350px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-bottom: 8px; }
 .list::-webkit-scrollbar { width: 4px; }
 .list::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 4px; }
 
 .card {
-  background: var(--card-bg);
-  padding: 12px 14px;
-  border-radius: 16px;
-  border: 1px solid var(--border);
-  animation: slideIn 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) backwards;
-  position: relative;
-  overflow: hidden;
-  transition: transform 0.2s;
+  background: var(--card-bg); padding: 12px 14px; border-radius: 16px; border: 1px solid var(--border);
+  animation: slideIn 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) backwards; position: relative; overflow: hidden;
+  transition: transform 0.2s; cursor: pointer;
 }
 @keyframes slideIn { from { opacity: 0; transform: translateY(15px) scale(0.95); } to { opacity: 1; transform: translateY(0) scale(1); } }
 .card:active { transform: scale(0.97); }
@@ -142,7 +100,6 @@ body {
 var showAvail = true;
 var points = { avail: [], dis: [] };
 
-// 每次打开或点击刷新时调用
 function fetchForeground() {
   document.getElementById('list').innerHTML = '<div class="loading">正在抓取前台游戏...</div>';
   var pkg = AndroidNative.getCurrentForegroundApp();
@@ -154,17 +111,9 @@ function fetchForeground() {
   }
 }
 
-window.onload = function() {
-  fetchForeground();
-};
-
-function refreshApp() {
-  fetchForeground();
-}
-
-function manualPick() {
-  AndroidNative.pickSkyApps();
-}
+window.onload = function() { fetchForeground(); };
+function refreshApp() { fetchForeground(); }
+function manualPick() { AndroidNative.pickSkyApps(); }
 
 function switchTab(isAvail) {
   showAvail = isAvail;
@@ -186,45 +135,61 @@ function render() {
     var y = parseFloat(p.y).toFixed(1);
     var z = parseFloat(p.z).toFixed(1);
     
-    html += '<div class="card ' + cls + '" onclick="copyPoint(\'' + p.linkName + '\', \'' + p.levelName + '\', ' + x + ', ' + y + ', ' + z + ')">';
+    // 用 data-* 保存参数，交给长按绑定
+    html += '<div class="card ' + cls + '" data-name="' + p.linkName + '" data-dest="' + p.levelName + '" data-x="' + x + '" data-y="' + y + '" data-z="' + z + '">';
     html += '<div class="name">' + (p.linkName || '未知节点') + '</div>';
     html += '<div class="dest"><span class="dest-label">目的地</span>' + (p.levelName || '未知') + '</div>';
     html += '<div class="coord">X <span class="val">' + x + '</span> | Z <span class="val">' + z + '</span> | Y <span class="val">' + y + '</span></div>';
     html += '</div>';
   }
   c.innerHTML = html;
+  
+  // 为所有卡片绑定长按
+  var cards = c.querySelectorAll('.card');
+  for(var j=0; j<cards.length; j++) {
+    bindLongPress(cards[j]);
+  }
 }
 
-function copyPoint(name, dest, x, y, z) {
+function bindLongPress(el) {
+  var timer = null, startX = 0, startY = 0, moved = false;
+  el.addEventListener('touchstart', function(e) {
+    moved = false; startX = e.touches[0].clientX; startY = e.touches[0].clientY;
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(function () { if (!moved) { doCopy(el); timer = null; } }, 600); 
+  }, {passive: true});
+  
+  el.addEventListener('touchmove', function(e) {
+    if (!timer) return;
+    if (Math.abs(e.touches[0].clientX - startX) > 10 || Math.abs(e.touches[0].clientY - startY) > 10) {
+      moved = true; clearTimeout(timer); timer = null;
+    }
+  }, {passive: true});
+  
+  el.addEventListener('touchend', function() { if (timer) { clearTimeout(timer); timer = null; } });
+  el.addEventListener('contextmenu', function(e) { e.preventDefault(); if (!moved) doCopy(el); });
+}
+
+function doCopy(el) {
+  var name = el.getAttribute('data-name');
+  var dest = el.getAttribute('data-dest');
+  var x = el.getAttribute('data-x');
+  var y = el.getAttribute('data-y');
+  var z = el.getAttribute('data-z');
   var text = name + ' | 目的地：' + dest + ' | 坐标：X ' + x + ', Z ' + z + ', Y ' + y;
   AndroidNative.copyText(text);
 }
 
-// 接收原生回传的包列表 (用于手动切图)
 window.showNativeApps = function(apps) {
-  if (!apps || !apps.length) {
-    alert("未找到光遇相关应用");
-    return;
-  }
-  // 自动取第一个找到的包名解析
+  if (!apps || !apps.length) { alert("未找到光遇相关应用"); return; }
   AndroidNative.getApkLevels(apps[0].packageName);
 };
 
-// 接收原生回传的地图列表
 window.showApkLevels = function(levels) {
-  if (!levels || !levels.length) { 
-    document.getElementById('list').innerHTML = '<div class="loading">未找到地图数据</div>'; 
-    return; 
-  }
+  if (!levels || !levels.length) { document.getElementById('list').innerHTML = '<div class="loading">未找到地图数据</div>'; return; }
   var first = levels[0];
-  // 演示解析逻辑（真实情况这里应当调用你原有的二进制解析函数）
   var mockData = {
-    "BstNode_1": { 
-      "LevelLink": { 
-        "enabled": true, "linkName": "演示节点", "levelName": first.levelName, 
-        "transform": [["1","0","0","0"],["0","1","0","0"],["0","0","1","0"],["88.3","12.4","169.3","1"]] 
-      } 
-    }
+    "BstNode_1": { "LevelLink": { "enabled": true, "linkName": "悬浮窗节点", "levelName": first.levelName, "transform": [["1","0","0","0"],["0","1","0","0"],["0","0","1","0"],["88.3","12.4","169.3","1"]] } }
   };
   parseMockData(mockData);
 };
@@ -245,7 +210,17 @@ function parseMockData(data) {
       var row = p.transform[3];
       if (Array.isArray(row) && row.length >= 3) { x = parseFloat(row[0]) || 0; y = parseFloat(row[1]) || 0; z = parseFloat(row[2]) || 0; }
     }
-    var pt = { linkName: p.linkName || '未知', levelName: p.levelName || '未知', available: p.enabled !== false, x: x, y: y, z: z };
+    
+    var isAvail = p.enabled !== false;
+    var name = p.linkName || '未知节点';
+    var dest = p.levelName || '未知';
+
+    // 🌟 悬浮窗同样加入 0.0.0 过滤
+    if (name === 'classes' || (x === 0 && y === 0 && z === 0)) {
+      continue;
+    }
+
+    var pt = { linkName: name, levelName: dest, available: isAvail, x: x, y: y, z: z };
     if (pt.available) points.avail.push(pt); else points.dis.push(pt);
   }
   render();

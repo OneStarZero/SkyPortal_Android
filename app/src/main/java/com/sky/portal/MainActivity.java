@@ -2,7 +2,6 @@ package com.sky.portal;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
@@ -26,6 +25,7 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.List;
@@ -39,6 +39,8 @@ public class MainActivity extends Activity {
     private static final int FILE_CHOOSER_RESULT_CODE = 1001;
     private static final int REQUEST_CODE_CREATE_DOCUMENT = 1002;
     private static final int REQ_OVERLAY = 2001;
+    
+    // 用于导出保存
     private String pendingJsonContent = null;
 
     @Override
@@ -102,15 +104,34 @@ public class MainActivity extends Activity {
             }
             mFilePathCallback.onReceiveValue(results);
             mFilePathCallback = null;
-        } else if (requestCode == REQ_OVERLAY) {
+        } 
+        // 🌟 核心修复：处理导出的 JSON 写入
+        else if (requestCode == REQUEST_CODE_CREATE_DOCUMENT) {
+            if (resultCode == Activity.RESULT_OK && data != null && data.getData() != null) {
+                Uri uri = data.getData();
+                try {
+                    OutputStream os = getContentResolver().openOutputStream(uri);
+                    if (os != null && pendingJsonContent != null) {
+                        os.write(pendingJsonContent.getBytes("UTF-8"));
+                        os.close();
+                        Toast.makeText(this, "JSON 导出成功！", Toast.LENGTH_SHORT).show();
+                    }
+                } catch (Exception e) {
+                    Toast.makeText(this, "保存失败: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+                }
+            }
+            pendingJsonContent = null;
+        } 
+        else if (requestCode == REQ_OVERLAY) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && Settings.canDrawOverlays(this)) {
                 startService(new Intent(this, FloatingWindowService.class));
             }
-        } else { super.onActivityResult(requestCode, resultCode, data); }
+        } else { 
+            super.onActivityResult(requestCode, resultCode, data); 
+        }
     }
 
     public class NativeBridge {
-        // 动态过滤已安装应用
         @JavascriptInterface
         public void pickSkyApps() {
             new Thread(() -> {
@@ -122,8 +143,6 @@ public class MainActivity extends Activity {
                     for (ApplicationInfo app : apps) {
                         String appName = pm.getApplicationLabel(app).toString();
                         String pkgName = app.packageName;
-                        
-                        // 过滤逻辑：名字包含“光遇”、“Sky”或包名包含“sky”
                         if (appName.contains("光遇") || appName.toLowerCase().contains("sky") || pkgName.toLowerCase().contains("sky")) {
                             JSONObject obj = new JSONObject();
                             obj.put("appName", appName);
@@ -131,7 +150,6 @@ public class MainActivity extends Activity {
                             jsonArray.put(obj);
                         }
                     }
-                    
                     if (jsonArray.length() > 0) {
                         showSkyAppPicker(jsonArray);
                     } else {
@@ -214,6 +232,17 @@ public class MainActivity extends Activity {
                     mainHandler.post(() -> webView.evaluateJavascript("javascript:loadLevelData('" + base64Data + "', '" + levelName + "')", null));
                 } catch (Exception e) { e.printStackTrace(); }
             }).start();
+        }
+
+        // 🌟 修复：重新提供导出接口
+        @JavascriptInterface
+        public void exportJson(String fileName, String jsonContent) {
+            pendingJsonContent = jsonContent;
+            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("application/json");
+            intent.putExtra(Intent.EXTRA_TITLE, fileName);
+            startActivityForResult(intent, REQUEST_CODE_CREATE_DOCUMENT);
         }
 
         @JavascriptInterface
