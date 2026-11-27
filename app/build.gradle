@@ -10,18 +10,12 @@ android {
         applicationId "com.sky.portal"
         minSdk 24
         targetSdk 34
-        versionCode 11
-        versionName "0.1.1"
-
-        // 🌟 只保留中英文，剔除其他所有语言，极大减小体积
-        resourceConfigurations += ["zh", "en"]
+        versionCode 12
+        versionName "0.2.0"
     }
 
-    // 签名配置 (确保你本地或者 CI 里有这个配置)
     signingConfigs {
         release {
-            // 这里建议通过环境变量读取，或者在 CI 里用 -P 参数传入
-            // 注意：你原本的 workflow 是注入环境变量，如果 build.gradle 没读取，签名会失败
             storeFile file(System.getenv("KEYSTORE_FILE") ?: "release.keystore")
             storePassword System.getenv("KEYSTORE_PASSWORD")
             keyAlias System.getenv("KEY_ALIAS")
@@ -31,17 +25,10 @@ android {
 
     buildTypes {
         release {
-            // 🌟 极致压缩核心：开启代码混淆 (R8) 和资源压缩
             minifyEnabled true
             shrinkResources true
-            
-            // 开启 Zipalign 优化
             zipAlignEnabled true
-            
-            // 混淆规则
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            
-            // 应用签名
             signingConfig signingConfigs.release
         }
     }
@@ -50,11 +37,8 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+}
 
-    // 优化打包：剔除不需要的元数据
-    packagingOptions {
-        resources {
-            excludes += ['META-INF/*.kotlin_module', 'META-INF/*.version', 'META-INF/*.md', 'META-INF/*.properties']
-        }
-    }
+// 纯原生，没有任何三方 UI 库依赖
+dependencies {
 }

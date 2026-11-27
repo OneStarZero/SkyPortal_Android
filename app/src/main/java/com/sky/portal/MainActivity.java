@@ -1,7 +1,6 @@
 package com.sky.portal;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
@@ -12,43 +11,58 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
-import android.view.ViewGroup;
+import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Enumeration;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 public class MainActivity extends Activity {
-
     private LinearLayout listContainer;
     private TextView tabAvail, tabDis, statusText;
+    private EditText searchBox;
     private boolean showAvailable = true;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private static final int REQ_OVERLAY = 2001;
 
     private List<Point> availPoints = new ArrayList<>();
     private List<Point> disPoints = new ArrayList<>();
+    private String searchKeyword = "";
+    private Map<String, String> dict = new HashMap<>();
+
+    private final ObjectParser parser = new ObjectParser();
+
+    private static final int REQ_OVERLAY = 2001;
 
     private int dp(float v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
 
-    private android.graphics.drawable.GradientDrawable shapeDrawable(int fillColor, float cornerDp, float strokeWidthDp, int strokeColor) {
-        android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable();
-        gd.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+    private GradientDrawable shapeDrawable(int fillColor, float cornerDp, float strokeWidthDp, int strokeColor) {
+        GradientDrawable gd = new GradientDrawable();
+        gd.setShape(GradientDrawable.RECTANGLE);
         if (cornerDp > 0) gd.setCornerRadius(dp(cornerDp));
         gd.setColor(fillColor);
         if (strokeWidthDp > 0) gd.setStroke(dp(strokeWidthDp), strokeColor);
@@ -58,11 +72,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        initDict();
         setContentView(createMainView());
         updateTabs();
     }
 
-    // ================= 主界面构建 (极光暗夜) =================
     private View createMainView() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -73,37 +87,43 @@ public class MainActivity extends Activity {
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
 
-        // 按钮：选择应用
-        TextView btnPick = new TextView(this);
-        btnPick.setText("📱 选择要解析的应用");
-        btnPick.setTextColor(Color.WHITE);
-        btnPick.setTextSize(15);
-        btnPick.setGravity(Gravity.CENTER);
-        btnPick.setBackground(shapeDrawable(Color.parseColor("#00E5FF"), 20, 0, 0));
+        TextView btnPick = createButton("📱 选择要解析的应用", "#00E5FF");
         btnPick.setOnClickListener(v -> pickAllApps());
         content.addView(btnPick, new LinearLayout.LayoutParams(-1, dp(50)));
 
-        // 按钮：悬浮窗
-        TextView btnOverlay = new TextView(this);
-        btnOverlay.setText("🪟 开启悬浮窗");
-        btnOverlay.setTextColor(Color.WHITE);
-        btnOverlay.setTextSize(15);
-        btnOverlay.setGravity(Gravity.CENTER);
+        TextView btnOverlay = createButton("🪟 开启悬浮窗", "transparent");
         btnOverlay.setBackground(shapeDrawable(Color.parseColor("#3300E5FF"), 20, 1, Color.parseColor("#00E5FF")));
         btnOverlay.setOnClickListener(v -> openOverlay());
-        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(-1, dp(50));
-        lp2.topMargin = dp(12);
-        content.addView(btnOverlay, lp2);
+        LinearLayout.LayoutParams lpO = new LinearLayout.LayoutParams(-1, dp(50));
+        lpO.topMargin = dp(12);
+        content.addView(btnOverlay, lpO);
 
-        // 状态提示
+        searchBox = new EditText(this);
+        searchBox.setHint("搜索节点名或目的地...");
+        searchBox.setHintTextColor(Color.parseColor("#9CA3AF"));
+        searchBox.setTextColor(Color.WHITE);
+        searchBox.setTextSize(14);
+        searchBox.setBackground(shapeDrawable(Color.parseColor("#161E30"), 15, 1, Color.parseColor("#2E66FFCC")));
+        searchBox.setPadding(dp(16), dp(10), dp(16), dp(10));
+        searchBox.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                searchKeyword = s.toString().toLowerCase().trim();
+                renderList();
+            }
+            @Override public void afterTextChanged(Editable s) {}
+        });
+        LinearLayout.LayoutParams lpSearch = new LinearLayout.LayoutParams(-1, -2);
+        lpSearch.topMargin = dp(16);
+        content.addView(searchBox, lpSearch);
+
         statusText = new TextView(this);
-        statusText.setText("请选择应用开始解析。");
+        statusText.setText("请选择应用开始解析");
         statusText.setTextColor(Color.parseColor("#9CA3AF"));
         statusText.setGravity(Gravity.CENTER);
         statusText.setPadding(0, dp(16), 0, dp(16));
         content.addView(statusText);
 
-        // 数据列表容器
         listContainer = new LinearLayout(this);
         listContainer.setOrientation(LinearLayout.VERTICAL);
         content.addView(listContainer);
@@ -111,7 +131,6 @@ public class MainActivity extends Activity {
         scroll.addView(content);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, -1));
 
-        // 底部 Tab 切换
         LinearLayout bottom = new LinearLayout(this);
         bottom.setOrientation(LinearLayout.HORIZONTAL);
         bottom.setPadding(0, dp(10), 0, dp(10));
@@ -136,6 +155,16 @@ public class MainActivity extends Activity {
         return root;
     }
 
+    private TextView createButton(String text, String bgColor) {
+        TextView btn = new TextView(this);
+        btn.setText(text);
+        btn.setTextColor(Color.WHITE);
+        btn.setTextSize(15);
+        btn.setGravity(Gravity.CENTER);
+        btn.setBackground(shapeDrawable(Color.parseColor(bgColor.equals("transparent") ? "#00000000" : bgColor), 20, 0, 0));
+        return btn;
+    }
+
     private void updateTabs() {
         if (showAvailable) {
             tabAvail.setBackground(shapeDrawable(Color.parseColor("#1534D399"), 14, 1, Color.parseColor("#34D399")));
@@ -151,11 +180,18 @@ public class MainActivity extends Activity {
         renderList();
     }
 
-    // ================= 列表渲染 =================
     private void renderList() {
         listContainer.removeAllViews();
         List<Point> list = showAvailable ? availPoints : disPoints;
-        if (list.isEmpty()) {
+        List<Point> filteredList = new ArrayList<>();
+
+        for (Point p : list) {
+            if (searchKeyword.isEmpty() || p.name.toLowerCase().contains(searchKeyword) || p.dest.toLowerCase().contains(searchKeyword)) {
+                filteredList.add(p);
+            }
+        }
+
+        if (filteredList.isEmpty()) {
             TextView empty = new TextView(this);
             empty.setText("暂无数据");
             empty.setTextColor(Color.GRAY);
@@ -165,7 +201,7 @@ public class MainActivity extends Activity {
             return;
         }
 
-        for (Point p : list) {
+        for (Point p : filteredList) {
             LinearLayout card = new LinearLayout(this);
             card.setOrientation(LinearLayout.VERTICAL);
             card.setPadding(dp(16), dp(16), dp(16), dp(16));
@@ -182,7 +218,7 @@ public class MainActivity extends Activity {
             card.addView(tvName);
 
             TextView tvDest = new TextView(this);
-            String destZh = getTranslation(p.dest);
+            String destZh = dict.containsKey(p.dest) ? dict.get(p.dest) : "";
             tvDest.setText("目的地：" + p.dest + (destZh.isEmpty() ? "" : " (" + destZh + ")"));
             tvDest.setTextColor(Color.WHITE);
             tvDest.setPadding(0, dp(8), 0, dp(8));
@@ -195,7 +231,6 @@ public class MainActivity extends Activity {
             tvCoord.setPadding(dp(10), dp(10), dp(10), dp(10));
             card.addView(tvCoord);
 
-            // 长按复制
             card.setOnLongClickListener(v -> {
                 String txt = p.name + " | 目的地：" + p.dest + (destZh.isEmpty() ? "" : " (" + destZh + ")") + " | 坐标：X " + p.x + ", Z " + p.z + ", Y " + p.y;
                 ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
@@ -210,7 +245,49 @@ public class MainActivity extends Activity {
         }
     }
 
-    // ================= 逻辑交互 =================
+    private void processJson(JSONObject data) {
+        List<Point> avail = new ArrayList<>();
+        List<Point> dis = new ArrayList<>();
+        JSONObject bstNodes = data.optJSONObject("BSTNodes");
+        if (bstNodes != null) {
+            java.util.Iterator<String> keys = bstNodes.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                JSONObject nodeData = bstNodes.optJSONObject(key);
+                if (nodeData != null && nodeData.has("LevelLink")) {
+                    JSONObject p = nodeData.optJSONObject("LevelLink");
+                    if (p != null) {
+                        float x = 0, y = 0, z = 0;
+                        JSONArray mat = p.optJSONArray("transform");
+                        if (mat != null && mat.length() >= 4) {
+                            JSONArray row = mat.optJSONArray(3);
+                            if (row != null && row.length() >= 3) {
+                                x = (float) row.optDouble(0, 0);
+                                y = (float) row.optDouble(1, 0);
+                                z = (float) row.optDouble(2, 0);
+                            }
+                        }
+                        boolean isAvail = p.optBoolean("enabled", true);
+                        String name = p.optString("linkName", key);
+                        String dest = p.optString("levelName", "未知");
+
+                        if (name.equals("classes") || (x == 0 && y == 0 && z == 0)) continue;
+
+                        Point pt = new Point(name, dest, isAvail, x, y, z);
+                        if (isAvail) avail.add(pt); else dis.add(pt);
+                    }
+                }
+            }
+        }
+        availPoints = avail;
+        disPoints = dis;
+        runOnUiThread(() -> {
+            tabAvail.setText("可用 (" + availPoints.size() + ")");
+            tabDis.setText("禁用 (" + disPoints.size() + ")");
+            renderList();
+        });
+    }
+
     private void pickAllApps() {
         new Thread(() -> {
             try {
@@ -218,7 +295,7 @@ public class MainActivity extends Activity {
                 Intent mainIntent = new Intent(Intent.ACTION_MAIN, null);
                 mainIntent.addCategory(Intent.CATEGORY_LAUNCHER);
                 List<android.content.pm.ResolveInfo> apps = pm.queryIntentActivities(mainIntent, 0);
-                
+
                 runOnUiThread(() -> {
                     ScrollView scroll = new ScrollView(this);
                     LinearLayout layout = new LinearLayout(this);
@@ -227,7 +304,7 @@ public class MainActivity extends Activity {
                     layout.setPadding(dp(24), dp(48), dp(24), dp(48));
 
                     TextView title = new TextView(this);
-                    title.setText("选择要解析的应用");
+                    title.setText("选择应用");
                     title.setTextColor(Color.WHITE);
                     title.setTextSize(20);
                     title.setTypeface(null, Typeface.BOLD);
@@ -237,7 +314,7 @@ public class MainActivity extends Activity {
                     for (android.content.pm.ResolveInfo ri : apps) {
                         String appName = ri.loadLabel(pm).toString();
                         String pkgName = ri.activityInfo.packageName;
-                        
+
                         LinearLayout row = new LinearLayout(this);
                         row.setOrientation(LinearLayout.HORIZONTAL);
                         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -277,7 +354,6 @@ public class MainActivity extends Activity {
                 ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
                 ZipFile zipFile = new ZipFile(ai.sourceDir);
                 Enumeration<? extends ZipEntry> entries = zipFile.entries();
-                
                 List<String> maps = new ArrayList<>();
                 while (entries.hasMoreElements()) {
                     ZipEntry entry = entries.nextElement();
@@ -293,7 +369,6 @@ public class MainActivity extends Activity {
                     if (maps.isEmpty()) {
                         statusText.setText("该应用未找到地图");
                     } else {
-                        // 显示地图选择列表
                         ScrollView scroll = new ScrollView(this);
                         LinearLayout layout = new LinearLayout(this);
                         layout.setOrientation(LinearLayout.VERTICAL);
@@ -310,14 +385,14 @@ public class MainActivity extends Activity {
 
                         for (String map : maps) {
                             TextView tv = new TextView(this);
-                            String zh = getTranslation(map);
+                            String zh = dict.containsKey(map) ? dict.get(map) : "";
                             tv.setText(map + (zh.isEmpty() ? "" : " (" + zh + ")"));
                             tv.setTextColor(Color.WHITE);
                             tv.setTextSize(16);
                             tv.setPadding(0, dp(24), 0, dp(24));
                             tv.setOnClickListener(v -> {
                                 setContentView(createMainView());
-                                parseMapData(map); // 实际应传参解析
+                                parseMapData(ai.sourceDir, "assets/Data/Levels/" + map + "/Objects.level.bin", map);
                             });
                             layout.addView(tv);
                         }
@@ -331,20 +406,28 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    private void parseMapData(String levelName) {
+    private void parseMapData(String apkPath, String entryPath, String levelName) {
         statusText.setText("正在解析 " + levelName + " ...");
-        
-        // ⚠️ 这里替换为你的真实二进制解析（由于没有你的解析代码，现在会默认空列表）
-        // 演示状态下不塞测试数据
-        availPoints.clear();
-        disPoints.clear();
-        
-        runOnUiThread(() -> {
-            statusText.setText("解析完成");
-            tabAvail.setText("可用 (" + availPoints.size() + ")");
-            tabDis.setText("禁用 (" + disPoints.size() + ")");
-            renderList();
-        });
+        new Thread(() -> {
+            try {
+                ZipFile zipFile = new ZipFile(apkPath);
+                ZipEntry entry = zipFile.getEntry(entryPath);
+                InputStream is = zipFile.getInputStream(entry);
+                ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                byte[] buffer = new byte[8192];
+                int len;
+                while ((len = is.read(buffer)) != -1) baos.write(buffer, 0, len);
+                is.close();
+                zipFile.close();
+                byte[] binData = baos.toByteArray();
+
+                JSONObject json = parser.loadObjects(binData);
+                processJson(json);
+                runOnUiThread(() -> statusText.setText("解析完成"));
+            } catch (Exception e) {
+                runOnUiThread(() -> statusText.setText("解析出错: " + e.getMessage()));
+            }
+        }).start();
     }
 
     private void openOverlay() {
@@ -357,15 +440,15 @@ public class MainActivity extends Activity {
         }
     }
 
-    // ================= 简单的本地词典（演示） =================
-    private String getTranslation(String key) {
-        if (key.contains("CandleSpace")) return "遇境";
-        if (key.contains("Prairie")) return "云野";
-        if (key.contains("Rain")) return "雨林";
-        if (key.contains("Sunset")) return "霞谷";
-        if (key.contains("Dusk")) return "暮土";
-        if (key.contains("Night")) return "禁阁";
-        return "";
+    private void initDict() {
+        dict.put("CandleSpace", "遇境");
+        dict.put("Prairie_Island", "云野·圣岛");
+        dict.put("RainForest", "雨林");
+        dict.put("SunsetVillage", "霞谷·村落");
+        dict.put("Dusk", "暮土");
+        dict.put("Night", "禁阁");
+        dict.put("MainStreet", "云巢");
+        dict.put("Storm", "伊甸");
     }
 
     private static class Point {

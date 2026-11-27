@@ -1,13 +1,11 @@
 package com.sky.portal;
 
-import android.app.AlertDialog;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.Service;
 import android.content.ClipData;
 import android.content.ClipboardManager;
-import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
@@ -59,13 +57,13 @@ public class FloatingWindowService extends Service {
     private boolean showAvailable = true;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
-    // 当前选中的包和地图
     private String currentApkPath = null;
     private String currentLevelName = null;
+    private List<Point> availPoints = new ArrayList<>();
+    private List<Point> disPoints = new ArrayList<>();
 
     private int dp(float v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
 
-    // 统一的圆角背景生成器
     private GradientDrawable shapeDrawable(int fillColor, float cornerDp, float strokeWidthDp, int strokeColor, boolean isOval) {
         GradientDrawable gd = new GradientDrawable();
         gd.setShape(isOval ? GradientDrawable.OVAL : GradientDrawable.RECTANGLE);
@@ -95,43 +93,25 @@ public class FloatingWindowService extends Service {
         return b.setContentTitle("SkyPortal 悬浮窗运行中").setSmallIcon(android.R.drawable.ic_menu_compass).setOngoing(true).build();
     }
 
-    // ========== 极光悬浮球 (自定义绘制) ==========
     private void initFloatBall() {
         FrameLayout ballWrap = new FrameLayout(this);
-        
-        // 绘制能量球 UI
         View drawView = new View(this) {
-            @Override
-            protected void onDraw(Canvas canvas) {
+            @Override protected void onDraw(Canvas canvas) {
                 super.onDraw(canvas);
-                int w = getWidth(), h = getHeight();
-                int cx = w / 2, cy = h / 2;
+                int w = getWidth(), h = getHeight(), cx = w / 2, cy = h / 2;
                 Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-
-                // 外圈极光青渐变
-                p.setStyle(Paint.Style.STROKE);
-                p.setStrokeWidth(dp(1.5f));
-                p.setColor(Color.parseColor("#6600E5FF"));
+                p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(1.5f)); p.setColor(Color.parseColor("#6600E5FF"));
                 canvas.drawCircle(cx, cy, Math.min(cx, cy) - dp(1), p);
-
-                // 内圈光晕
                 p.setStyle(Paint.Style.FILL);
-                Shader shader = new RadialGradient(cx, cy, Math.min(cx, cy) - dp(2), 
-                        new int[]{Color.parseColor("#8800E5FF"), Color.parseColor("#2200E5FF"), Color.TRANSPARENT}, 
-                        new float[]{0f, 0.6f, 1f}, Shader.TileMode.CLAMP);
-                p.setShader(shader);
+                p.setShader(new RadialGradient(cx, cy, Math.min(cx, cy) - dp(2), new int[]{Color.parseColor("#8800E5FF"), Color.parseColor("#2200E5FF"), Color.TRANSPARENT}, new float[]{0f, 0.6f, 1f}, Shader.TileMode.CLAMP));
                 canvas.drawCircle(cx, cy, Math.min(cx, cy) - dp(2), p);
-
-                // 中心星芒
-                p.setShader(null);
-                p.setColor(Color.WHITE);
-                canvas.drawCircle(cx, cy, dp(2), p);
+                p.setShader(null); p.setColor(Color.WHITE); canvas.drawCircle(cx, cy, dp(2), p);
             }
         };
         ballWrap.addView(drawView, new FrameLayout.LayoutParams(-1, -1));
-        ballWrap.setBackground(shapeDrawable(Color.parseColor("#B30B0F19"), 0, 0, 0, true)); // 底色圆
-
+        ballWrap.setBackground(shapeDrawable(Color.parseColor("#B30B0F19"), 0, 0, 0, true));
         ballView = ballWrap;
+        
         int type = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : WindowManager.LayoutParams.TYPE_PHONE;
         ballParams = new WindowManager.LayoutParams(dp(42), dp(42), type, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT);
         ballParams.gravity = Gravity.TOP | Gravity.START;
@@ -148,15 +128,12 @@ public class FloatingWindowService extends Service {
                         int dx = (int) (e.getRawX() - touchX); int dy = (int) (e.getRawY() - touchY);
                         if (Math.abs(dx) > 8 || Math.abs(dy) > 8) moved = true;
                         ballParams.x = initX + dx; ballParams.y = initY + dy; wm.updateViewLayout(ballView, ballParams); return moved;
-                    case MotionEvent.ACTION_UP: 
-                        if(!moved) togglePanel();
-                        return moved;
+                    case MotionEvent.ACTION_UP: if(!moved) togglePanel(); return moved;
                 } return false;
             }
         });
     }
 
-    // ========== 悬浮窗面板 ==========
     private void initPanel() {
         panelView = new LinearLayout(this);
         panelView.setOrientation(LinearLayout.VERTICAL);
@@ -164,7 +141,6 @@ public class FloatingWindowService extends Service {
         panelView.setPadding(dp(18), dp(16), dp(18), dp(16));
         panelView.setVisibility(View.GONE);
 
-        // 1. 头部
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -187,7 +163,6 @@ public class FloatingWindowService extends Service {
         
         panelView.addView(header);
 
-        // 2. Tab 切换
         LinearLayout tabRow = new LinearLayout(this);
         tabRow.setOrientation(LinearLayout.HORIZONTAL);
         tabRow.setPadding(0, dp(16), 0, dp(12));
@@ -207,7 +182,6 @@ public class FloatingWindowService extends Service {
         tabRow.addView(tabDis, new LinearLayout.LayoutParams(0, -2, 1f));
         panelView.addView(tabRow);
 
-        // 3. 列表容器
         ScrollView scroll = new ScrollView(this);
         listContainer = new LinearLayout(this);
         listContainer.setOrientation(LinearLayout.VERTICAL);
@@ -220,7 +194,6 @@ public class FloatingWindowService extends Service {
         
         wm.addView(panelView, panelParams);
 
-        // 拖动逻辑
         header.setOnTouchListener(new View.OnTouchListener() {
             private int initX, initY; private float touchX, touchY;
             @Override public boolean onTouch(View v, MotionEvent e) {
@@ -259,9 +232,7 @@ public class FloatingWindowService extends Service {
             tabAvail.setBackground(null);
             tabAvail.setTextColor(Color.parseColor("#9CA3AF"));
         }
-        if (currentLevelName != null) {
-            loadData();
-        }
+        renderList();
     }
 
     private void showPlaceholder(String msg) {
@@ -274,7 +245,6 @@ public class FloatingWindowService extends Service {
         listContainer.addView(tv);
     }
 
-    // ========== 悬浮窗内部：选包与选图 ==========
     private void showInlineAppList() {
         listContainer.removeAllViews();
         titleText.setText("选择应用");
@@ -371,72 +341,106 @@ public class FloatingWindowService extends Service {
     }
 
     private void parseMapData() {
-        showPlaceholder("正在解析 " + currentLevelName + "...");
-        new Thread(() -> {
-            try {
-                // ⚠️ 这里替换为你真实的二进制解析
-                // 演示暂时空数据
-                List<Point> pts = new ArrayList<>();
-                mainHandler.post(() -> updateUI(pts));
-            } catch (Exception e) {
-                mainHandler.post(() -> showPlaceholder("解析失败"));
+    showPlaceholder("正在解析 " + currentLevelName + "...");
+    new Thread(() -> {
+        try {
+            ZipFile zip = new ZipFile(currentApkPath);
+            ZipEntry entry = zip.getEntry("assets/Data/Levels/" + currentLevelName + "/Objects.level.bin");
+            InputStream is = zip.getInputStream(entry);
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int len;
+            while ((len = is.read(buffer)) != -1) baos.write(buffer, 0, len);
+            is.close();
+            zip.close();
+
+            ObjectParser parser = new ObjectParser();
+            JSONObject json = parser.loadObjects(baos.toByteArray());
+
+            availPoints.clear(); disPoints.clear();
+            JSONObject bstNodes = json.optJSONObject("BSTNodes");
+            if (bstNodes != null) {
+                java.util.Iterator<String> keys = bstNodes.keys();
+                while (keys.hasNext()) {
+                    String key = keys.next();
+                    JSONObject nodeData = bstNodes.optJSONObject(key);
+                    if (nodeData != null && nodeData.has("LevelLink")) {
+                        JSONObject p = nodeData.optJSONObject("LevelLink");
+                        if (p != null) {
+                            float x = 0, y = 0, z = 0;
+                            JSONArray mat = p.optJSONArray("transform");
+                            if (mat != null && mat.length() >= 4) {
+                                JSONArray row = mat.optJSONArray(3);
+                                if (row != null && row.length() >= 3) {
+                                    x = (float) row.optDouble(0, 0);
+                                    y = (float) row.optDouble(1, 0);
+                                    z = (float) row.optDouble(2, 0);
+                                }
+                            }
+                            boolean isAvail = p.optBoolean("enabled", true);
+                            String name = p.optString("linkName", key);
+                            String dest = p.optString("levelName", "未知");
+                            if (name.equals("classes") || (x == 0 && y == 0 && z == 0)) continue;
+                            Point pt = new Point(name, dest, isAvail, x, y, z);
+                            if (isAvail) availPoints.add(pt); else disPoints.add(pt);
+                        }
+                    }
+                }
             }
-        }).start();
-    }
 
-    private void loadData() {
-        parseMapData();
-    }
+            mainHandler.post(this::renderList);
+        } catch (Exception e) {
+            mainHandler.post(() -> showPlaceholder("解析失败: " + e.getMessage()));
+        }
+    }).start();
+}
 
-    private void updateUI(final List<Point> pts) {
-        mainHandler.post(() -> {
-            listContainer.removeAllViews();
-            boolean hasData = false;
-            for (Point p : pts) {
-                if (p.available != showAvailable) continue;
-                hasData = true;
+    private void renderList() {
+        listContainer.removeAllViews();
+        List<Point> list = showAvailable ? availPoints : disPoints;
+        boolean hasData = false;
+        for (Point p : list) {
+            hasData = true;
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(dp(12), dp(10), dp(12), dp(10));
+            
+            GradientDrawable bg = shapeDrawable(Color.parseColor("#161E30"), 12f, 1f, Color.parseColor("#1AFFFFFF"), false);
+            if (p.available) bg.setStroke(dp(1), Color.parseColor("#34D399"));
+            else bg.setStroke(dp(1), Color.parseColor("#F43F5E"));
+            card.setBackground(bg);
+            
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.setMargins(0, 0, 0, dp(8));
+            card.setLayoutParams(lp);
 
-                LinearLayout card = new LinearLayout(this);
-                card.setOrientation(LinearLayout.VERTICAL);
-                card.setPadding(dp(12), dp(10), dp(12), dp(10));
-                
-                GradientDrawable bg = shapeDrawable(Color.parseColor("#161E30"), 12f, 1f, Color.parseColor("#1AFFFFFF"), false);
-                if (p.available) bg.setStroke(dp(1), Color.parseColor("#34D399"));
-                else bg.setStroke(dp(1), Color.parseColor("#F43F5E"));
-                card.setBackground(bg);
-                
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-                lp.setMargins(0, 0, 0, dp(8));
-                card.setLayoutParams(lp);
+            TextView tvName = new TextView(this);
+            tvName.setText(p.name);
+            tvName.setTextSize(13f);
+            tvName.setTypeface(null, Typeface.BOLD);
+            tvName.setTextColor(Color.parseColor(p.available ? "#34D399" : "#F43F5E"));
+            card.addView(tvName);
 
-                TextView tvName = new TextView(this);
-                tvName.setText(p.name);
-                tvName.setTextSize(13f);
-                tvName.setTypeface(null, Typeface.BOLD);
-                tvName.setTextColor(Color.parseColor(p.available ? "#34D399" : "#F43F5E"));
-                card.addView(tvName);
+            TextView tvCoord = new TextView(this);
+            tvCoord.setText("X " + p.x + " | Z " + p.z + " | Y " + p.y);
+            tvCoord.setTextSize(12f);
+            tvCoord.setTextColor(Color.WHITE);
+            tvCoord.setPadding(0, dp(4), 0, 0);
+            card.addView(tvCoord);
 
-                TextView tvCoord = new TextView(this);
-                tvCoord.setText("X " + p.x + " | Z " + p.z + " | Y " + p.y);
-                tvCoord.setTextSize(12f);
-                tvCoord.setTextColor(Color.WHITE);
-                tvCoord.setPadding(0, dp(4), 0, 0);
-                card.addView(tvCoord);
+            card.setOnLongClickListener(v -> {
+                String text = p.name + " | 坐标：X " + p.x + ", Z " + p.z + ", Y " + p.y;
+                ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                cm.setPrimaryClip(ClipData.newPlainText("coord", text));
+                Toast.makeText(this, "已复制", Toast.LENGTH_SHORT).show();
+                return true;
+            });
 
-                card.setOnLongClickListener(v -> {
-                    String text = p.name + " | 坐标：X " + p.x + ", Z " + p.z + ", Y " + p.y;
-                    ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                    cm.setPrimaryClip(ClipData.newPlainText("coord", text));
-                    Toast.makeText(this, "已复制", Toast.LENGTH_SHORT).show();
-                    return true;
-                });
-
-                listContainer.addView(card);
-            }
-            if (!hasData) {
-                showPlaceholder("该分类下暂无数据");
-            }
-        });
+            listContainer.addView(card);
+        }
+        if (!hasData) {
+            showPlaceholder("该分类下暂无数据");
+        }
     }
 
     @Override public IBinder onBind(Intent intent) { return null; }
