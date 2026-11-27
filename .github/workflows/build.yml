@@ -24,10 +24,12 @@ jobs:
         echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > ${{ github.workspace }}/release.keystore
         echo "KEYSTORE_FILE=${{ github.workspace }}/release.keystore" >> $GITHUB_ENV
 
+    # 🌟 关键：强制使用 Gradle 8.7，避免 Gradle 9 兼容性问题
     - name: Setup Gradle
       uses: gradle/actions/setup-gradle@v6
+      with:
+        gradle-version: 8.7
 
-    # 直接使用全局 gradle 命令，跳过 ./gradlew 缺失问题
     - name: Build Signed Release APK
       env:
         KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
