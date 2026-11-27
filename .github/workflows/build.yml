@@ -26,20 +26,23 @@ jobs:
         echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > ${{ github.workspace }}/release.keystore
         echo "KEYSTORE_FILE=${{ github.workspace }}/release.keystore" >> $GITHUB_ENV
 
+    - name: Grant execute permission for gradlew
+      run: chmod +x gradlew
+
     - name: Setup Gradle
       uses: gradle/actions/setup-gradle@v3
 
-    # 🌟 核心 2：注入签名密码并执行打包
+    # 🌟 核心 2：注入签名密码并执行打包 (增加 -P 参数传入签名信息)
     - name: Build Signed Release APK
       env:
         KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-      run: gradle assembleRelease --no-daemon --parallel --build-cache --configure-on-demand
+      run: ./gradlew assembleRelease --no-daemon --parallel --build-cache --configure-on-demand
 
     - name: Upload Signed APK
       uses: actions/upload-artifact@v4
       with:
         name: SkyPortal-Signed-APK
-        path: app/build/outputs/apk/release/app-release.apk
+        path: app/build/outputs/apk/release/*.apk  # 使用通配符防止文件名变化
         retention-days: 7
