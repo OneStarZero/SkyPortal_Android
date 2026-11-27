@@ -7,12 +7,20 @@ import android.app.NotificationManager;
 import android.app.Service;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.PixelFormat;
+import android.graphics.RadialGradient;
+import android.graphics.Shader;
 import android.graphics.Typeface;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Handler;
@@ -24,6 +32,7 @@ import android.view.View;
 import android.view.WindowManager;
 import android.view.animation.OvershootInterpolator;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -46,34 +55,17 @@ public class FloatingWindowService extends Service {
     private WindowManager.LayoutParams panelParams;
 
     private LinearLayout listContainer;
-    private TextView tabAvail, tabDis;
+    private TextView tabAvail, tabDis, titleText;
     private boolean showAvailable = true;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
-    // 你提供的 Lua 文件夹白名单列表（可以放入判断）
-    private String[] levelFolders = {
-        "CandleSpace", "Dawn", "StormEvent_VoidSpace", "MainStreet", "MainStreetFlyingIntro", "MainStreet_ShopOutfits",
-        "MainStreet_ShopSpells", "MainStreet_ShopProps", "MainStreet_Apartment", "MainStreet_Cafe", "MainStreet_ConcertHall",
-        "MainStreet_FunArmada", "MainStreet_Soundbath", "MainStreet_Cafe_Wonderland", "MainStreet_StorySpace", "Event_Cinema",
-        "Night_IPHallway", "Prairie_ButterflyFields", "Prairie_Cave", "Prairie_NestAndKeeper", "Prairie_Island", "Prairie_Village",
-        "Prairie_WildLifePark", "DayHubCave", "DayEnd", "Rain", "RainForest", "RainMid", "RainShelter", "Rain_Cave", "Rain_BaseCamp",
-        "RainEnd", "Skyway", "Sunset", "SunsetRace", "Sunset_Citadel", "Sunset_FlyRace", "SunsetEnd", "SunsetColosseum", "SunsetEnd2",
-        "SunsetVillage", "SunsetVillage_MusicShop", "Sunset_YetiPark", "Sunset_Theater", "Event_HidenSeek_SnowVillage", "DuskStart",
-        "Dusk", "Dusk_Triangle", "Dusk_TriangleEnd", "DuskOasis", "DuskGraveyard", "Dusk_CrabField", "DuskMid", "DuskEnd",
-        "Nintendo_CandleSpace", "Event_WerewolfGame", "Night", "NightArchive", "Night2", "NightEnd", "TGCOffice", "Event_Personality",
-        "VoidSharedSpace", "Event_DaysOfMischief", "Event_DaysOfMischief_Escape", "UndergroundOffice", "DawnCave",
-        "Dawn_TrialsWater", "Dawn_TrialsEarth", "Dawn_TrialsAir", "Dawn_TrialsFire", "NightDesert", "NightDesert_Planets",
-        "NightDesert_Beach", "Night_InfiniteDesert", "Night_JarCave", "Night_Shelter", "Event_Arr_Runaway", "Event_Arr_SoftInside",
-        "Event_Arr_Warrior", "Event_Arr_TheSeed", "Event_Arr_EyesOfAChild", "Event_Arr_ExhaleInhale", "Night_PaintedWorld",
-        "Event_DaysOfMoonlight_HugeMoon", "Season24Void1", "Night_StoryBook", "Night_ValleyForest", "Night_ValleyHouse",
-        "Night_ValleyHouseSky", "Rain_BlueBirdTheater", "DuskMid_Past", "DuskMid_PastMarket", "Dusk_HiddenTemple", "DuskEnd_Past",
-        "Night_Jumble", "Night_Workshop", "Night_GO_City", "Night_GO_Farm", "Night_GO_Field", "Night_GO_Gallery", "Night_GO_Island",
-        "Nest_Night_GO_Town", "Night_GO_Town", "Night_GO_Tree", "Dusk_PearlIsland", "Dusk_PearlSea", "StormStart", "Storm", "StormEnd",
-        "OrbitMid", "OrbitEnd", "CandleSpaceEnd", "Credits", "AR_TestLevel", "AR_WheatField", "AR_Bedroom", "WorldEmpty"
-    };
+    // 当前选中的包和地图
+    private String currentApkPath = null;
+    private String currentLevelName = null;
 
     private int dp(float v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
 
+    // 统一的圆角背景生成器
     private GradientDrawable shapeDrawable(int fillColor, float cornerDp, float strokeWidthDp, int strokeColor, boolean isOval) {
         GradientDrawable gd = new GradientDrawable();
         gd.setShape(isOval ? GradientDrawable.OVAL : GradientDrawable.RECTANGLE);
@@ -100,23 +92,48 @@ public class FloatingWindowService extends Service {
             if (nm != null) nm.createNotificationChannel(ch);
         }
         Notification.Builder b = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ? new Notification.Builder(this, channelId) : new Notification.Builder(this);
-        return b.setContentTitle("SkyPortal 悬浮窗运行中").setSmallIcon(R.mipmap.ic_launcher).setOngoing(true).build();
+        return b.setContentTitle("SkyPortal 悬浮窗运行中").setSmallIcon(android.R.drawable.ic_menu_compass).setOngoing(true).build();
     }
 
+    // ========== 极光悬浮球 (自定义绘制) ==========
     private void initFloatBall() {
         FrameLayout ballWrap = new FrameLayout(this);
-        ballWrap.setBackground(shapeDrawable(Color.parseColor("#CC0F172A"), 0, 1, Color.parseColor("#6600E5FF"), true));
-        TextView icon = new TextView(this);
-        icon.setText("✦");
-        icon.setTextSize(18f);
-        icon.setTextColor(Color.parseColor("#00E5FF"));
-        icon.setGravity(Gravity.CENTER);
-        icon.setShadowLayer(6f, 0f, 0f, Color.parseColor("#00E5FF"));
-        ballWrap.addView(icon, new FrameLayout.LayoutParams(-1, -1));
+        
+        // 绘制能量球 UI
+        View drawView = new View(this) {
+            @Override
+            protected void onDraw(Canvas canvas) {
+                super.onDraw(canvas);
+                int w = getWidth(), h = getHeight();
+                int cx = w / 2, cy = h / 2;
+                Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+                // 外圈极光青渐变
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(dp(1.5f));
+                p.setColor(Color.parseColor("#6600E5FF"));
+                canvas.drawCircle(cx, cy, Math.min(cx, cy) - dp(1), p);
+
+                // 内圈光晕
+                p.setStyle(Paint.Style.FILL);
+                Shader shader = new RadialGradient(cx, cy, Math.min(cx, cy) - dp(2), 
+                        new int[]{Color.parseColor("#8800E5FF"), Color.parseColor("#2200E5FF"), Color.TRANSPARENT}, 
+                        new float[]{0f, 0.6f, 1f}, Shader.TileMode.CLAMP);
+                p.setShader(shader);
+                canvas.drawCircle(cx, cy, Math.min(cx, cy) - dp(2), p);
+
+                // 中心星芒
+                p.setShader(null);
+                p.setColor(Color.WHITE);
+                canvas.drawCircle(cx, cy, dp(2), p);
+            }
+        };
+        ballWrap.addView(drawView, new FrameLayout.LayoutParams(-1, -1));
+        ballWrap.setBackground(shapeDrawable(Color.parseColor("#B30B0F19"), 0, 0, 0, true)); // 底色圆
 
         ballView = ballWrap;
         int type = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : WindowManager.LayoutParams.TYPE_PHONE;
-        ballParams = new WindowManager.LayoutParams(dp(40), dp(40), type, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT);
+        ballParams = new WindowManager.LayoutParams(dp(42), dp(42), type, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT);
         ballParams.gravity = Gravity.TOP | Gravity.START;
         ballParams.x = 100; ballParams.y = 300;
 
@@ -139,56 +156,58 @@ public class FloatingWindowService extends Service {
         });
     }
 
+    // ========== 悬浮窗面板 ==========
     private void initPanel() {
         panelView = new LinearLayout(this);
         panelView.setOrientation(LinearLayout.VERTICAL);
-        panelView.setBackground(shapeDrawable(Color.parseColor("#F20B0F19"), 18f, 1f, Color.parseColor("#3300E5FF"), false));
-        panelView.setPadding(dp(16), dp(16), dp(16), dp(16));
+        panelView.setBackground(shapeDrawable(Color.parseColor("#F20B0F19"), 24f, 1f, Color.parseColor("#3300E5FF"), false));
+        panelView.setPadding(dp(18), dp(16), dp(18), dp(16));
         panelView.setVisibility(View.GONE);
 
-        // 头部
+        // 1. 头部
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
         
-        TextView title = new TextView(this);
-        title.setText("SkyPortal");
-        title.setTextColor(Color.parseColor("#00E5FF"));
-        title.setTextSize(15f);
-        title.setTypeface(null, Typeface.BOLD);
-        header.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+        titleText = new TextView(this);
+        titleText.setText("SkyPortal");
+        titleText.setTextColor(Color.parseColor("#00E5FF"));
+        titleText.setTextSize(16f);
+        titleText.setTypeface(null, Typeface.BOLD);
+        header.addView(titleText, new LinearLayout.LayoutParams(0, -2, 1f));
 
-        TextView btnSelectApp = new TextView(this);
-        btnSelectApp.setText("选包");
-        btnSelectApp.setTextColor(Color.parseColor("#00E5FF"));
-        btnSelectApp.setTextSize(14f);
-        btnSelectApp.setPadding(dp(12), dp(8), dp(12), dp(8));
-        btnSelectApp.setOnClickListener(v -> showAppPicker());
-        header.addView(btnSelectApp);
+        TextView btnSelect = new TextView(this);
+        btnSelect.setText("选包");
+        btnSelect.setTextColor(Color.parseColor("#00E5FF"));
+        btnSelect.setTextSize(14f);
+        btnSelect.setPadding(dp(10), dp(6), dp(10), dp(6));
+        btnSelect.setBackground(shapeDrawable(Color.parseColor("#2200E5FF"), 8f, 1f, Color.parseColor("#00E5FF"), false));
+        btnSelect.setOnClickListener(v -> showInlineAppList());
+        header.addView(btnSelect);
         
-        // 移除收起按钮，全在悬浮球点击收回
         panelView.addView(header);
 
-        // Tab
+        // 2. Tab 切换
         LinearLayout tabRow = new LinearLayout(this);
         tabRow.setOrientation(LinearLayout.HORIZONTAL);
-        tabRow.setPadding(0, dp(14), 0, dp(14));
+        tabRow.setPadding(0, dp(16), 0, dp(12));
         
         tabAvail = new TextView(this);
         tabAvail.setText("可用");
         tabAvail.setGravity(Gravity.CENTER);
-        tabAvail.setPadding(0, dp(8), 0, dp(8));
+        tabAvail.setPadding(0, dp(10), 0, dp(10));
         tabAvail.setOnClickListener(v -> { showAvailable = true; updateTabs(); });
         tabRow.addView(tabAvail, new LinearLayout.LayoutParams(0, -2, 1f));
         
         tabDis = new TextView(this);
         tabDis.setText("禁用");
         tabDis.setGravity(Gravity.CENTER);
-        tabDis.setPadding(0, dp(8), 0, dp(8));
+        tabDis.setPadding(0, dp(10), 0, dp(10));
         tabDis.setOnClickListener(v -> { showAvailable = false; updateTabs(); });
         tabRow.addView(tabDis, new LinearLayout.LayoutParams(0, -2, 1f));
         panelView.addView(tabRow);
 
+        // 3. 列表容器
         ScrollView scroll = new ScrollView(this);
         listContainer = new LinearLayout(this);
         listContainer.setOrientation(LinearLayout.VERTICAL);
@@ -196,12 +215,12 @@ public class FloatingWindowService extends Service {
         panelView.addView(scroll, new LinearLayout.LayoutParams(-1, dp(320)));
 
         int type = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : WindowManager.LayoutParams.TYPE_PHONE;
-        panelParams = new WindowManager.LayoutParams(dp(280), WindowManager.LayoutParams.WRAP_CONTENT, type, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
+        panelParams = new WindowManager.LayoutParams(dp(260), WindowManager.LayoutParams.WRAP_CONTENT, type, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
         panelParams.gravity = Gravity.CENTER;
         
         wm.addView(panelView, panelParams);
-        
-        // 拖动头部
+
+        // 拖动逻辑
         header.setOnTouchListener(new View.OnTouchListener() {
             private int initX, initY; private float touchX, touchY;
             @Override public boolean onTouch(View v, MotionEvent e) {
@@ -215,7 +234,7 @@ public class FloatingWindowService extends Service {
         });
 
         updateTabs();
-        showToast("悬浮窗已就绪，请点『选包』");
+        showPlaceholder("请点击右上角『选包』开始解析");
     }
 
     private void togglePanel() {
@@ -240,153 +259,142 @@ public class FloatingWindowService extends Service {
             tabAvail.setBackground(null);
             tabAvail.setTextColor(Color.parseColor("#9CA3AF"));
         }
-        loadData();
-    }
-
-    // ========== 动态选包与地图提取 ==========
-    private void showAppPicker() {
-        try {
-            PackageManager pm = getPackageManager();
-            Intent mainIntent = new Intent(Intent.ACTION_MAIN, null);
-            mainIntent.addCategory(Intent.CATEGORY_LAUNCHER);
-            List<android.content.pm.ResolveInfo> apps = pm.queryIntentActivities(mainIntent, 0);
-
-            List<String> names = new ArrayList<>();
-            List<String> packages = new ArrayList<>();
-
-            for (android.content.pm.ResolveInfo ri : apps) {
-                names.add(ri.loadLabel(pm).toString());
-                packages.add(ri.activityInfo.packageName);
-            }
-            String[] nameArr = names.toArray(new String[0]);
-
-            AlertDialog.Builder builder = new AlertDialog.Builder(this);
-            builder.setTitle("选择要解析的应用");
-            builder.setItems(nameArr, (dialog, which) -> {
-                String selectedPkg = packages.get(which);
-                loadMapsFromPackage(selectedPkg);
-            });
-            builder.show();
-        } catch (Exception e) {
-            showToast("拉取应用列表失败");
+        if (currentLevelName != null) {
+            loadData();
         }
     }
 
-    private void loadMapsFromPackage(String pkg) {
+    private void showPlaceholder(String msg) {
         listContainer.removeAllViews();
         TextView tv = new TextView(this);
-        tv.setText("正在扫描该包下的地图...");
+        tv.setText(msg);
         tv.setTextColor(Color.parseColor("#9CA3AF"));
+        tv.setGravity(Gravity.CENTER);
+        tv.setPadding(0, dp(40), 0, dp(40));
         listContainer.addView(tv);
+    }
+
+    // ========== 悬浮窗内部：选包与选图 ==========
+    private void showInlineAppList() {
+        listContainer.removeAllViews();
+        titleText.setText("选择应用");
+        
+        new Thread(() -> {
+            try {
+                PackageManager pm = getPackageManager();
+                Intent mainIntent = new Intent(Intent.ACTION_MAIN, null);
+                mainIntent.addCategory(Intent.CATEGORY_LAUNCHER);
+                List<android.content.pm.ResolveInfo> apps = pm.queryIntentActivities(mainIntent, 0);
+
+                mainHandler.post(() -> {
+                    for (android.content.pm.ResolveInfo ri : apps) {
+                        String appName = ri.loadLabel(pm).toString();
+                        String pkgName = ri.activityInfo.packageName;
+
+                        LinearLayout row = new LinearLayout(this);
+                        row.setOrientation(LinearLayout.HORIZONTAL);
+                        row.setGravity(Gravity.CENTER_VERTICAL);
+                        row.setPadding(dp(8), dp(12), dp(8), dp(12));
+                        row.setBackground(shapeDrawable(Color.parseColor("#161E30"), 8f, 0, 0, false));
+
+                        ImageView icon = new ImageView(this);
+                        Drawable d = ri.loadIcon(pm);
+                        Bitmap bitmap = ((BitmapDrawable) d).getBitmap();
+                        icon.setImageBitmap(bitmap);
+                        row.addView(icon, new LinearLayout.LayoutParams(dp(28), dp(28)));
+
+                        TextView tv = new TextView(this);
+                        tv.setText(appName);
+                        tv.setTextColor(Color.WHITE);
+                        tv.setTextSize(13f);
+                        tv.setPadding(dp(12), 0, 0, 0);
+                        row.addView(tv);
+
+                        row.setOnClickListener(v -> showInlineMapList(pkgName));
+                        
+                        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+                        lp.setMargins(0, 0, 0, dp(6));
+                        row.setLayoutParams(lp);
+                        listContainer.addView(row);
+                    }
+                });
+            } catch (Exception e) { e.printStackTrace(); }
+        }).start();
+    }
+
+    private void showInlineMapList(String pkg) {
+        listContainer.removeAllViews();
+        titleText.setText("选择地图");
 
         new Thread(() -> {
             try {
                 PackageManager pm = getPackageManager();
                 ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
-                ArrayList<String> apkPaths = new ArrayList<>();
-                if (ai.sourceDir != null) apkPaths.add(ai.sourceDir);
-                if (ai.splitSourceDirs != null) {
-                    for (String split : ai.splitSourceDirs) apkPaths.add(split);
-                }
-
-                List<String> mapList = new ArrayList<>();
-                List<String> mapEntries = new ArrayList<>();
-                List<String> mapPaths = new ArrayList<>();
-
-                for (String apkPath : apkPaths) {
-                    ZipFile zipFile = new ZipFile(apkPath);
-                    Enumeration<? extends ZipEntry> entries = zipFile.entries();
-                    while (entries.hasMoreElements()) {
-                        ZipEntry entry = entries.nextElement();
-                        String name = entry.getName();
-                        if (name.startsWith("assets/Data/Levels/") && name.endsWith("/Objects.level.bin")) {
-                            String[] parts = name.split("/");
-                            String levelName = parts[parts.length - 2];
-                            
-                            mapList.add(levelName);
-                            mapEntries.add(name);
-                            mapPaths.add(apkPath);
-                        }
+                ZipFile zipFile = new ZipFile(ai.sourceDir);
+                Enumeration<? extends ZipEntry> entries = zipFile.entries();
+                
+                List<String> maps = new ArrayList<>();
+                while (entries.hasMoreElements()) {
+                    ZipEntry entry = entries.nextElement();
+                    String name = entry.getName();
+                    if (name.startsWith("assets/Data/Levels/") && name.endsWith("/Objects.level.bin")) {
+                        String[] parts = name.split("/");
+                        maps.add(parts[parts.length - 2]);
                     }
-                    zipFile.close();
                 }
+                zipFile.close();
 
                 mainHandler.post(() -> {
-                    if (mapList.isEmpty()) {
-                        listContainer.removeAllViews();
-                        TextView err = new TextView(FloatingWindowService.this);
-                        err.setText("该包中未找到地图");
-                        err.setTextColor(Color.RED);
-                        listContainer.addView(err);
-                        return;
+                    for (String map : maps) {
+                        TextView tv = new TextView(this);
+                        tv.setText(map);
+                        tv.setTextColor(Color.WHITE);
+                        tv.setTextSize(13f);
+                        tv.setPadding(dp(12), dp(12), dp(12), dp(12));
+                        tv.setBackground(shapeDrawable(Color.parseColor("#161E30"), 8f, 0, 0, false));
+                        
+                        tv.setOnClickListener(v -> {
+                            currentApkPath = ai.sourceDir;
+                            currentLevelName = map;
+                            titleText.setText("SkyPortal");
+                            parseMapData();
+                        });
+                        
+                        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+                        lp.setMargins(0, 0, 0, dp(6));
+                        tv.setLayoutParams(lp);
+                        listContainer.addView(tv);
                     }
-                    
-                    // 弹出原生地图选择
-                    AlertDialog.Builder builder = new AlertDialog.Builder(FloatingWindowService.this);
-                    builder.setTitle("选择地图");
-                    builder.setItems(mapList.toArray(new String[0]), (dialog, which) -> {
-                        String apkPath = mapPaths.get(which);
-                        String entryName = mapEntries.get(which);
-                        String levelName = mapList.get(which);
-                        parseMapData(apkPath, entryName, levelName);
-                    });
-                    builder.show();
                 });
-            } catch (Exception e) {
-                mainHandler.post(() -> showToast("读取包信息失败"));
-            }
+            } catch (Exception e) { e.printStackTrace(); }
         }).start();
     }
 
-    private void parseMapData(String apkPath, String entryName, String levelName) {
-        listContainer.removeAllViews();
-        TextView tv = new TextView(this);
-        tv.setText("正在解析 " + levelName + "...");
-        tv.setTextColor(Color.parseColor("#9CA3AF"));
-        listContainer.addView(tv);
-
+    private void parseMapData() {
+        showPlaceholder("正在解析 " + currentLevelName + "...");
         new Thread(() -> {
             try {
-                ZipFile zipFile = new ZipFile(apkPath);
-                ZipEntry entry = zipFile.getEntry(entryName);
-                if (entry != null) {
-                    InputStream is = zipFile.getInputStream(entry);
-                    ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                    byte[] buffer = new byte[8192];
-                    int read;
-                    while ((read = is.read(buffer)) != -1) baos.write(buffer, 0, read);
-                    is.close();
-                    zipFile.close();
-
-                    // ⚠️ 这里替换为你真实的二进制解析代码
-                    // 由于目前直接给的是二进制转byte，你需要真实解包
-                    // 这里使用演示数据作为兜底
-                    List<Point> pts = new ArrayList<>();
-                    pts.add(new Point("演示有效点", levelName, true, 88.3f, 12.4f, 169.3f));
-                    pts.add(new Point("演示禁用点", levelName, false, 774f, 100f, -31.9f));
-                    
-                    updateUI(pts);
-                }
+                // ⚠️ 这里替换为你真实的二进制解析
+                // 演示暂时空数据
+                List<Point> pts = new ArrayList<>();
+                mainHandler.post(() -> updateUI(pts));
             } catch (Exception e) {
-                mainHandler.post(() -> showToast("解析出现异常"));
+                mainHandler.post(() -> showPlaceholder("解析失败"));
             }
         }).start();
     }
 
     private void loadData() {
-        // 初始为空
-        listContainer.removeAllViews();
-        TextView tv = new TextView(this);
-        tv.setText("请点击右上角『选包』，选择一个安装包提取地图。");
-        tv.setTextColor(Color.parseColor("#9CA3AF"));
-        listContainer.addView(tv);
+        parseMapData();
     }
 
     private void updateUI(final List<Point> pts) {
         mainHandler.post(() -> {
             listContainer.removeAllViews();
+            boolean hasData = false;
             for (Point p : pts) {
                 if (p.available != showAvailable) continue;
+                hasData = true;
 
                 LinearLayout card = new LinearLayout(this);
                 card.setOrientation(LinearLayout.VERTICAL);
@@ -403,7 +411,7 @@ public class FloatingWindowService extends Service {
 
                 TextView tvName = new TextView(this);
                 tvName.setText(p.name);
-                tvName.setTextSize(14f);
+                tvName.setTextSize(13f);
                 tvName.setTypeface(null, Typeface.BOLD);
                 tvName.setTextColor(Color.parseColor(p.available ? "#34D399" : "#F43F5E"));
                 card.addView(tvName);
@@ -412,24 +420,23 @@ public class FloatingWindowService extends Service {
                 tvCoord.setText("X " + p.x + " | Z " + p.z + " | Y " + p.y);
                 tvCoord.setTextSize(12f);
                 tvCoord.setTextColor(Color.WHITE);
+                tvCoord.setPadding(0, dp(4), 0, 0);
                 card.addView(tvCoord);
 
-                // 长按复制逻辑
                 card.setOnLongClickListener(v -> {
                     String text = p.name + " | 坐标：X " + p.x + ", Z " + p.z + ", Y " + p.y;
                     ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
                     cm.setPrimaryClip(ClipData.newPlainText("coord", text));
-                    showToast("已复制");
+                    Toast.makeText(this, "已复制", Toast.LENGTH_SHORT).show();
                     return true;
                 });
 
                 listContainer.addView(card);
             }
+            if (!hasData) {
+                showPlaceholder("该分类下暂无数据");
+            }
         });
-    }
-
-    private void showToast(String msg) {
-        mainHandler.post(() -> Toast.makeText(this, msg, Toast.LENGTH_SHORT).show());
     }
 
     @Override public IBinder onBind(Intent intent) { return null; }
