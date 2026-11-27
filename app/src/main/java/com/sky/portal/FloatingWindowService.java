@@ -36,6 +36,10 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+// 🌟 修复报错：补全这两个 JSON 导入
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -341,59 +345,59 @@ public class FloatingWindowService extends Service {
     }
 
     private void parseMapData() {
-    showPlaceholder("正在解析 " + currentLevelName + "...");
-    new Thread(() -> {
-        try {
-            ZipFile zip = new ZipFile(currentApkPath);
-            ZipEntry entry = zip.getEntry("assets/Data/Levels/" + currentLevelName + "/Objects.level.bin");
-            InputStream is = zip.getInputStream(entry);
-            ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            byte[] buffer = new byte[8192];
-            int len;
-            while ((len = is.read(buffer)) != -1) baos.write(buffer, 0, len);
-            is.close();
-            zip.close();
+        showPlaceholder("正在解析 " + currentLevelName + "...");
+        new Thread(() -> {
+            try {
+                ZipFile zip = new ZipFile(currentApkPath);
+                ZipEntry entry = zip.getEntry("assets/Data/Levels/" + currentLevelName + "/Objects.level.bin");
+                InputStream is = zip.getInputStream(entry);
+                ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                byte[] buffer = new byte[8192];
+                int len;
+                while ((len = is.read(buffer)) != -1) baos.write(buffer, 0, len);
+                is.close();
+                zip.close();
 
-            ObjectParser parser = new ObjectParser();
-            JSONObject json = parser.loadObjects(baos.toByteArray());
+                ObjectParser parser = new ObjectParser();
+                JSONObject json = parser.loadObjects(baos.toByteArray());
 
-            availPoints.clear(); disPoints.clear();
-            JSONObject bstNodes = json.optJSONObject("BSTNodes");
-            if (bstNodes != null) {
-                java.util.Iterator<String> keys = bstNodes.keys();
-                while (keys.hasNext()) {
-                    String key = keys.next();
-                    JSONObject nodeData = bstNodes.optJSONObject(key);
-                    if (nodeData != null && nodeData.has("LevelLink")) {
-                        JSONObject p = nodeData.optJSONObject("LevelLink");
-                        if (p != null) {
-                            float x = 0, y = 0, z = 0;
-                            JSONArray mat = p.optJSONArray("transform");
-                            if (mat != null && mat.length() >= 4) {
-                                JSONArray row = mat.optJSONArray(3);
-                                if (row != null && row.length() >= 3) {
-                                    x = (float) row.optDouble(0, 0);
-                                    y = (float) row.optDouble(1, 0);
-                                    z = (float) row.optDouble(2, 0);
+                availPoints.clear(); disPoints.clear();
+                JSONObject bstNodes = json.optJSONObject("BSTNodes");
+                if (bstNodes != null) {
+                    java.util.Iterator<String> keys = bstNodes.keys();
+                    while (keys.hasNext()) {
+                        String key = keys.next();
+                        JSONObject nodeData = bstNodes.optJSONObject(key);
+                        if (nodeData != null && nodeData.has("LevelLink")) {
+                            JSONObject p = nodeData.optJSONObject("LevelLink");
+                            if (p != null) {
+                                float x = 0, y = 0, z = 0;
+                                JSONArray mat = p.optJSONArray("transform");
+                                if (mat != null && mat.length() >= 4) {
+                                    JSONArray row = mat.optJSONArray(3);
+                                    if (row != null && row.length() >= 3) {
+                                        x = (float) row.optDouble(0, 0);
+                                        y = (float) row.optDouble(1, 0);
+                                        z = (float) row.optDouble(2, 0);
+                                    }
                                 }
+                                boolean isAvail = p.optBoolean("enabled", true);
+                                String name = p.optString("linkName", key);
+                                String dest = p.optString("levelName", "未知");
+                                if (name.equals("classes") || (x == 0 && y == 0 && z == 0)) continue;
+                                Point pt = new Point(name, dest, isAvail, x, y, z);
+                                if (isAvail) availPoints.add(pt); else disPoints.add(pt);
                             }
-                            boolean isAvail = p.optBoolean("enabled", true);
-                            String name = p.optString("linkName", key);
-                            String dest = p.optString("levelName", "未知");
-                            if (name.equals("classes") || (x == 0 && y == 0 && z == 0)) continue;
-                            Point pt = new Point(name, dest, isAvail, x, y, z);
-                            if (isAvail) availPoints.add(pt); else disPoints.add(pt);
                         }
                     }
                 }
-            }
 
-            mainHandler.post(this::renderList);
-        } catch (Exception e) {
-            mainHandler.post(() -> showPlaceholder("解析失败: " + e.getMessage()));
-        }
-    }).start();
-}
+                mainHandler.post(this::renderList);
+            } catch (Exception e) {
+                mainHandler.post(() -> showPlaceholder("解析失败: " + e.getMessage()));
+            }
+        }).start();
+    }
 
     private void renderList() {
         listContainer.removeAllViews();
