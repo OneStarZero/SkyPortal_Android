@@ -1,3 +1,26 @@
+buildscript {
+    repositories {
+        maven { url 'https://maven.aliyun.com/repository/google' }
+        maven { url 'https://maven.aliyun.com/repository/public' }
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        // 保持你的 8.5.2 不变
+        classpath 'com.android.tools.build:gradle:8.5.2'
+    }
+}
+
+// 如果你的项目是用 plugins 块，保留如下：
 plugins {
     id 'com.android.application' version '8.5.2' apply false
+}
+
+allprojects {
+    repositories {
+        maven { url 'https://maven.aliyun.com/repository/google' }
+        maven { url 'https://maven.aliyun.com/repository/public' }
+        google()
+        mavenCentral()
+    }
 }
