@@ -89,7 +89,7 @@ body {
 <body>
 
 <div class="top-actions">
-  <button class="btn-large btn-primary" id="btn-read-app" onclick="pickApps()" style="display:none;">📱 选择光遇应用解析</button>
+  <button class="btn-large btn-primary" id="btn-read-app" onclick="pickApps()" style="display:none;">📱 选择要解析的应用</button>
   <button class="btn-large btn-primary" id="btn-import" onclick="importJson()">📂 导入 JSON 解析</button>
   <button class="btn-large btn-ghost" id="btn-export" onclick="exportJson()" style="display:none;">💾 导出当前解析结果</button>
   <button class="btn-large btn-ghost" id="btn-overlay" onclick="openOverlay()" style="display:none;">🪟 开启悬浮窗</button>
@@ -110,11 +110,14 @@ body {
 <div class="toast" id="toast"></div>
 
 <script>
-var isAppEnv = !!(window.AndroidNative && window.AndroidNative.pickSkyApps);
+/* ==========================================
+ * 1. 环境检测与按钮显隐
+ * ========================================== */
+var isAppEnv = !!(window.AndroidNative && window.AndroidNative.pickAllApps);
 if (isAppEnv) {
   document.getElementById('btn-read-app').style.display = 'block';
   document.getElementById('btn-overlay').style.display = 'block';
-  document.getElementById('btn-import').style.display = 'none'; // App 里直接选包，隐藏导入
+  document.getElementById('btn-import').style.display = 'none';
 } else {
   document.getElementById('btn-read-app').style.display = 'none';
   document.getElementById('btn-overlay').style.display = 'none';
@@ -122,6 +125,372 @@ if (isAppEnv) {
   document.getElementById('status').textContent = "浏览器模式：请导入 JSON 文件进行解析";
 }
 
+/* ==========================================
+ * 2. 字典加载与解析
+ * ========================================== */
+var MAP_DICT = {
+    "_========== 【遇境与核心社交区】 ==========": "==================================",
+    "CandleSpace": "遇境",
+    "CandleSpaceEnd": "遇境·终点",
+    "Nintendo_CandleSpace": "任天堂遇境",
+    "HomeSpace": "遇境",
+    "Home": "遇境",
+    "SocialSpace": "社交大厅",
+    "HomeHub": "遇境中心",
+    "Season24Void1": "第24赛季虚空",
+    "Skyway": "云道",
+    "TGCOffice": "TGC办公室",
+    "UndergroundOffice": "地下办公室",
+    "VoidSharedSpace": "虚空共享空间",
+    "WorldEmpty": "空世界",
+    "Credits": "制作人员名单",
+
+    "_========== 【晨岛】 ==========": "==================================",
+    "Dawn": "晨岛",
+    "IsleOfDawn": "晨岛",
+    "Isle": "晨岛",
+    "DawnCave": "晨岛·洞穴",
+    "DayHubCave": "白日中心洞穴",
+    "DayEnd": "晨岛·终点",
+    "Dawn_TrialsAir": "晨岛·风之试炼",
+    "Dawn_TrialsEarth": "晨岛·地之试炼",
+    "Dawn_TrialsFire": "晨岛·火之试炼",
+    "Dawn_TrialsWater": "晨岛·水之试炼",
+    "TrialOfWater": "晨岛·水之试炼",
+    "TrialOfEarth": "晨岛·地之试炼",
+    "TrialOfAir": "晨岛·风之试炼",
+    "TrialOfFire": "晨岛·火之试炼",
+    "ProphecyCave": "晨岛·预言山谷",
+    "Isle_ButterflyCave": "晨岛·蝴蝶洞穴",
+    "Isle_WhaleRock": "晨岛·鲸鱼岩",
+    "Isle_CloudHole": "晨岛·云洞",
+    "Dawn_CloudTunnel": "晨岛·云洞隧道",
+
+    "_========== 【云野】 ==========": "==================================",
+    "Prairie": "云野",
+    "DaylightPrairie": "云野",
+    "Prairie_ButterflyFields": "云野·蝴蝶平原",
+    "Prairie_Cave": "云野·洞穴",
+    "Prairie_Island": "云野·圣岛",
+    "SanctuaryIslands": "云野·圣岛",
+    "Prairie_NestAndKeeper": "云野·鸟巢与圣岛",
+    "Prairie_Village": "云野·三塔图",
+    "Prairie_WildLifePark": "云野·野生动物园",
+    "Prairie_Temple": "云野·神庙",
+    "Prairie_EightPlayer": "云野·八人门",
+    "Prairie_BirdNest": "云野·鸟巢",
+    "Prairie_CloudGarden": "云野·云层花园",
+    "Prairie_ThreeTower": "云野·三塔图",
+    "Prairie_MushroomCircle": "云野·蘑菇圈",
+    "Prairie_GlowingCave": "云野·幽光洞穴",
+    "Prairie_CloudHarbor": "云野·云中港湾",
+    "Prairie_Cowboy": "云野·废弃竞技场",
+
+    "_========== 【雨林】 ==========": "==================================",
+    "Rain": "雨林",
+    "RainForest": "雨林",
+    "HiddenForest": "雨林·隐藏图",
+    "RainEnd": "雨林·终点",
+    "RainMid": "雨林·中段",
+    "RainShelter": "雨林·树屋",
+    "RainForest_Shelter": "雨林·树屋",
+    "Rain_BaseCamp": "雨林·营地",
+    "Rain_BlueBirdTheater": "雨林·青鸟剧场",
+    "Rain_Cave": "雨林·洞穴",
+    "RainForest_Temple": "雨林·神庙",
+    "RainForest_SecretGarden": "雨林·秘密花园",
+    "RainForest_Jellyfish": "雨林·水母图",
+    "RainForest_Boneyard": "雨林·埋骨之地",
+    "RainForest_Brook": "雨林·小溪",
+    "RainForest_Sunny": "雨林·密林遗迹",
+    "RainForest_CrabCave": "雨林·螃蟹洞",
+    "RainForest_MiniMap": "雨林·小地图",
+    "Rain_UndergroundCaverns": "雨林·地下洞穴",
+    "Rain_TranquilCourtyard": "雨林·静谧庭院",
+    "Rain_GlowingForest": "雨林·荧光森林",
+
+    "_========== 【霞谷】 ==========": "==================================",
+    "Sunset": "霞谷",
+    "Valley": "霞谷",
+    "ValleyOfTriumph": "霞谷",
+    "SunsetVillage": "霞谷·村落",
+    "VillageOfDreams": "霞谷·圆梦村",
+    "HermitValley": "霞谷·隐士山谷",
+    "SunsetEnd": "霞谷·终点",
+    "SunsetEnd2": "霞谷·终点深处",
+    "SunsetRace": "霞谷·赛道",
+    "SunsetVillage_MusicShop": "霞谷·音乐商店",
+    "Sunset_Citadel": "霞谷·霞光城",
+    "Sunset_FlyRace": "霞谷·飞行赛道",
+    "Sunset_Theater": "霞谷·圆梦村剧场",
+    "Sunset_YetiPark": "霞谷·隐士山谷",
+    "SunsetColosseum": "霞谷·竞技场",
+    "Sunset_DreamVillage": "霞谷·圆梦村",
+    "Sunset_IceRink": "霞谷·溜冰场",
+    "Sunset_HarmonyHall": "霞谷·音乐堂",
+    "Sunset_SlidingRace": "霞谷·滑行赛道",
+    "Sunset_Maze": "霞谷·迷宫",
+    "Sunset_ThousandBirds": "霞谷·千鸟城",
+    "Sunset_JadePond": "霞谷·瑶池",
+
+    "_========== 【暮土】 ==========": "==================================",
+    "Dusk": "暮土",
+    "Wasteland": "暮土",
+    "GoldenWasteland": "暮土",
+    "DuskStart": "暮土·起点",
+    "DuskMid": "暮土·中段",
+    "DuskEnd": "暮土·终点",
+    "DuskEnd_Past": "暮土·终点(废弃)",
+    "DuskMid_Past": "暮土·中段(废弃)",
+    "DuskMid_PastMarket": "暮土·中段废弃集市",
+    "Dusk_MidMarket": "暮土·中段集市",
+    "DuskGraveyard": "暮土·四龙图",
+    "Dusk_FirstKrill": "暮土·一龙图",
+    "DuskOasis": "暮土·绿洲",
+    "Dusk_CrabField": "暮土·螃蟹田",
+    "Dusk_HiddenTemple": "暮土·隐藏神庙",
+    "Dusk_PearlIsland": "暮土·珍珠岛",
+    "Dusk_PearlSea": "暮土·珍珠海",
+    "Dusk_Triangle": "暮土·三角地带",
+    "Dusk_TriangleEnd": "暮土·三角终点",
+    "Dusk_Battlefield": "暮土·古战场",
+    "Dusk_Shipwreck": "暮土·沉船",
+    "Dusk_ForgottenArk": "暮土·遗忘方舟",
+    "Dusk_TreasureReef": "暮土·秘宝环礁",
+    "Dusk_BlackWaterBay": "暮土·黑水港湾",
+    "Dusk_Ruins": "暮土·废墟",
+
+    "_========== 【禁阁】 ==========": "==================================",
+    "Night": "禁阁",
+    "Vault": "禁阁",
+    "VaultOfKnowledge": "禁阁",
+    "Library": "禁阁",
+    "Night2": "禁阁(二层)",
+    "NightArchive": "禁阁·档案馆",
+    "NightDesert": "禁阁·星漠",
+    "NightDesert_Beach": "禁阁·星漠海滩",
+    "NightDesert_Planets": "禁阁·星漠行星",
+    "NightEnd": "禁阁·终点",
+    "Night_InfiniteDesert": "禁阁·无尽沙漠",
+    "Night_IPHallway": "禁阁·走廊",
+    "Night_JarCave": "禁阁·罐子洞穴",
+    "Night_Jumble": "禁阁·杂物间",
+    "Night_PaintedWorld": "禁阁·彩绘世界",
+    "Night_Shelter": "禁阁·庇护所",
+    "Night_StoryBook": "禁阁·故事书",
+    "Night_ValleyForest": "禁阁·山谷森林",
+    "Night_ValleyHouse": "禁阁·山谷房屋",
+    "Night_ValleyHouseSky": "禁阁·山谷天空",
+    "Night_Workshop": "禁阁·工作室",
+    "Night_Oasis": "禁阁·绿洲",
+    "Night_CrescentOasis": "禁阁·新月绿洲",
+    "Night_Library": "禁阁·图书馆",
+    "Night_Basement": "禁阁·地下室",
+    "Night_Temple": "禁阁·神庙",
+    "Night_Refuge": "禁阁·庇护所",
+    "Night_FirstFloor": "禁阁·一楼",
+    "Night_SecondFloor": "禁阁·二楼",
+    "Night_ThirdFloor": "禁阁·三楼",
+    "Night_FourthFloor": "禁阁·四楼",
+    "Night_FifthFloor": "禁阁·五楼",
+    "Night_SixthFloor": "禁阁·顶楼",
+    "Night_Summit": "禁阁·顶峰",
+
+    "_========== 【云巢 / 主街】 ==========": "==================================",
+    "MainStreet": "云巢",
+    "AviaryVillage": "云巢",
+    "MainStreet_Apartment": "云巢·公寓",
+    "MainStreet_Cafe": "云巢·咖啡厅",
+    "MainStreet_Cafe_Wonderland": "云巢·仙境咖啡厅",
+    "MainStreet_ConcertHall": "云巢·音乐堂",
+    "MainStreet_FunArmada": "云巢·游乐场",
+    "MainStreet_ShopOutfits": "云巢·服装店",
+    "MainStreet_ShopProps": "云巢·道具店",
+    "MainStreet_ShopSpells": "云巢·魔法商店",
+    "MainStreet_Soundbath": "云巢·声音浴",
+    "MainStreet_StorySpace": "云巢·故事空间",
+    "MainStreetFlyingIntro": "云巢·飞行引导",
+    "Aviary_ShopProps": "云巢·道具店",
+    "Aviary_Cafe": "云巢·咖啡厅",
+    "Aviary_Workshop": "云巢·工作室",
+    "Aviary_ConcertHall": "云巢·音乐堂",
+    "Aviary_Apartment": "云巢·公寓",
+    "Aviary_Courtyard": "云巢·庭院",
+    "Aviary_Plaza": "云巢·广场",
+    "Aviary_StorySpace": "云巢·故事空间",
+    "Aviary_ShopOutfits": "云巢·服装店",
+    "Aviary_ShopSpells": "云巢·魔法商店",
+
+    "_========== 【云巢竞速小游戏】 ==========": "==================================",
+    "Night_GO_City": "云巢·竞速城市",
+    "Night_GO_Farm": "云巢·竞速农场",
+    "Night_GO_Field": "云巢·竞速田野",
+    "Night_GO_Gallery": "云巢·竞速画廊",
+    "Night_GO_Island": "云巢·竞速岛屿",
+    "Night_GO_Town": "云巢·竞速小镇",
+    "Night_GO_Tree": "云巢·竞速树木",
+    "Nest_Night_GO_Town": "云巢·竞速家园",
+
+    "_========== 【伊甸 / 暴风眼 / 重生之路】 ==========": "==================================",
+    "Eden": "伊甸",
+    "EyeOfEden": "暴风眼",
+    "Storm": "暴风眼",
+    "StormStart": "暴风眼·起点",
+    "StormEnd": "暴风眼·终点",
+    "StormEvent_VoidSpace": "暴风眼·虚空空间",
+    "Eden_Hallway": "伊甸·走廊",
+    "Eden_PointOfNoReturn": "伊甸·不归点",
+    "Eden_Ascent": "伊甸·重生之路",
+    "Eden_Orbit": "伊甸·光",
+    "Eden_Eye": "伊甸之眼",
+    "Eden_Storm": "暴风眼",
+    "OrbitEnd": "伊甸之眼(终点)",
+    "OrbitMid": "重生之路·中段",
+
+    "_========== 【全季节地图】 ==========": "==================================",
+    "SeasonOfGratitude_Map": "感恩季·地图",
+    "SeasonOfLightseekers_Map": "追光季·地图",
+    "SeasonOfBelonging_Map": "归属季·地图",
+    "SeasonOfRhythm_Map": "音韵季·地图",
+    "SeasonOfEnchantment_Map": "魔法季·遗忘方舟",
+    "SeasonOfSanctuary_Map": "圣岛季·圣域群岛",
+    "SeasonOfProphecy_Map": "预言季·预言山谷",
+    "SeasonOfDreams_Map": "梦想季·圆梦村",
+    "SeasonOfAssembly_Map": "集结季·大树屋",
+    "SeasonOfTheLittlePrince_Map": "小王子季·星光沙漠",
+    "SeasonOfFlight_Map": "风行季·风行网道",
+    "SeasonOfAbyss_Map": "潜海季·藏宝岛礁",
+    "SeasonOfPerformance_Map": "表演季·圆梦村剧场",
+    "SeasonOfShattering_Map": "破晓季·远古回忆",
+    "SeasonOfAURORA_Map": "欧若拉季·极光音乐会",
+    "SeasonOfRemembrance_Map": "追忆季·缅怀之地",
+    "SeasonOfPassage_Map": "夜行季·夜间探索区",
+    "SeasonOfMoments_Map": "拾光季·云野峻岭",
+    "SeasonOfRevival_Map": "归巢季·归巢之地",
+    "SeasonOfTheNineColoredDeer_Map": "九色鹿季·九色鹿秘境",
+    "SeasonOfNesting_Map": "筑巢季·筑巢小屋",
+    "SeasonOfDuets_Map": "双重奏季·双人舞台",
+    "SeasonOfMoomin_Map": "姆明季·姆明谷",
+    "SeasonOfRadiance_Map": "彩染季·彩染工坊",
+    "SeasonOfMigration_Map": "迁徙季·迁徙之路",
+    "SeasonOfCarnival_Map": "狂欢季·狂欢船队",
+    "SeasonOfTheBlueBird_Map": "青鸟季·青鸟剧场",
+    "SeasonOfTheTwoEmbers_Map": "双星季·双星之地",
+    "SeasonOfLightmending_Map": "织光季·织光之所",
+    "SeasonOfPearl_Map": "珍珠季·珍珠村",
+
+    "_========== 【全季节名称】 ==========": "==================================",
+    "SeasonOfGratitude": "感恩季",
+    "SeasonOfLightseekers": "追光季",
+    "SeasonOfBelonging": "归属季",
+    "SeasonOfRhythm": "音韵季",
+    "SeasonOfEnchantment": "魔法季",
+    "SeasonOfSanctuary": "圣岛季",
+    "SeasonOfProphecy": "预言季",
+    "SeasonOfDreams": "梦想季",
+    "SeasonOfAssembly": "集结季",
+    "SeasonOfTheLittlePrince": "小王子季",
+    "SeasonOfFlight": "风行季",
+    "SeasonOfAbyss": "潜海季",
+    "SeasonOfPerformance": "表演季",
+    "SeasonOfShattering": "破晓季",
+    "SeasonOfAURORA": "欧若拉季",
+    "SeasonOfRemembrance": "追忆季",
+    "SeasonOfPassage": "夜行季",
+    "SeasonOfMoments": "拾光季",
+    "SeasonOfRevival": "归巢季",
+    "SeasonOfTheNineColoredDeer": "九色鹿季",
+    "SeasonOfNesting": "筑巢季",
+    "SeasonOfDuets": "双重奏季",
+    "SeasonOfMoomin": "姆明季",
+    "SeasonOfRadiance": "彩染季",
+    "SeasonOfMigration": "迁徙季",
+    "SeasonOfCarnival": "狂欢季",
+    "SeasonOfTheBlueBird": "青鸟季",
+    "SeasonOfTheTwoEmbers": "双星季",
+    "SeasonOfLightmending": "织光季",
+    "SeasonOfPearl": "珍珠季",
+
+    "_========== 【节日活动地图】 ==========": "==================================",
+    "Event_Cinema": "活动·剧场",
+    "Event_DaysOfMischief": "活动·恶作剧之日",
+    "Event_DaysOfMischief_Escape": "活动·恶作剧逃脱",
+    "Event_DaysOfMoonlight_HugeMoon": "活动·月光日(巨月)",
+    "Event_HidenSeek_SnowVillage": "活动·捉迷藏雪村",
+    "Event_Personality": "活动·性格测试",
+    "Event_WerewolfGame": "活动·狼人杀",
+    "Event_Arr_ExhaleInhale": "欧若拉·呼吸",
+    "Event_Arr_EyesOfAChild": "欧若拉·孩童之眼",
+    "Event_Arr_Runaway": "欧若拉·逃跑",
+    "Event_Arr_SoftInside": "欧若拉·柔软内心",
+    "Event_Arr_TheSeed": "欧若拉·种子",
+    "Event_Arr_Warrior": "欧若拉·战士",
+    "Event_DaysOfLove": "活动·爱之日",
+    "Event_DaysOfBloom": "活动·花之日",
+    "Event_DaysOfNature": "活动·自然日",
+    "Event_DaysOfColor": "活动·色彩日",
+    "Event_DaysOfFortune": "活动·幸运日",
+    "Event_DaysOfMusic": "活动·音乐节",
+    "Event_DaysOfRainbow": "活动·彩虹日",
+    "Event_DaysOfSummer": "活动·夏日节",
+    "Event_DaysOfSunlight": "活动·阳光日",
+    "Event_DaysOfTreasure": "活动·宝藏日",
+    "Event_DaysOfStyle": "活动·时尚日",
+    "Event_DaysOfFeast": "活动·宴会日",
+    "Event_DaysOfGiving": "活动·感恩日",
+    "Event_SkyAnniversary": "活动·周年庆",
+    "Event_Tournament": "活动·锦标赛",
+    "Event_Carnival_Ship": "活动·狂欢船队",
+    "Event_Carnival_Parade": "活动·狂欢游行",
+    "Event_Carnival_Market": "活动·狂欢集市",
+    "Event_Anniversary_Office": "活动·周年庆办公室",
+    "Event_Anniversary_Stage": "活动·周年庆舞台",
+    "Event_Christmas": "活动·圣诞节",
+    "Event_Halloween": "活动·万圣节",
+    "Event_LunarNewYear": "活动·春节",
+
+    "_========== 【测试节点与开发者废案】 ==========": "==================================",
+    "AR_Bedroom": "AR·卧室",
+    "AR_TestLevel": "AR·测试关卡",
+    "AR_WheatField": "AR·麦田",
+    "ToolComment": "开发者测试节点",
+    "TestLevel": "测试关卡"
+    };
+
+// 加载内置在线词典并合并
+function loadDictionary() {
+  // 🌟 已替换为你提供的最新词典链接
+  var url = "https://raw.githubusercontent.com/OneStarZero/SkyPortalPreview-online_dict/refs/heads/main/online_dict.json";
+  var xhr = new XMLHttpRequest();
+  xhr.open("GET", url, true);
+  xhr.onreadystatechange = function() {
+    if (xhr.readyState === 4 && xhr.status === 200) {
+      try {
+        var dict = JSON.parse(xhr.responseText);
+        for (var k in dict) {
+          // 过滤掉原 JSON 里的注释行（以 _ 开头的）
+          if (k.indexOf('_') !== 0) {
+            MAP_DICT[k] = dict[k];
+          }
+        }
+        console.log("云端词典加载成功，共计 " + Object.keys(MAP_DICT).length + " 条");
+        
+        // 如果已经解析过数据，刷新列表以应用新词典
+        if (currentParsedData) {
+          processPoints(currentParsedData);
+        }
+      } catch(e) { console.error("词典解析失败", e); }
+    }
+  };
+  xhr.send();
+}
+
+// 页面启动时拉取词典
+loadDictionary();
+
+/* ==========================================
+ * 3. 状态与工具
+ * ========================================== */
 var showAvailable = true;
 var allPoints = { available: [], disabled: [] };
 var currentParsedData = null; 
@@ -140,10 +509,13 @@ function switchTab(isAvail) {
   renderList();
 }
 
-function pickApps() { if(isAppEnv) window.AndroidNative.pickSkyApps(); }
+/* ==========================================
+ * 4. App 交互与回调
+ * ========================================== */
+function pickApps() { if(isAppEnv) window.AndroidNative.pickAllApps(); }
 function openOverlay() { if(isAppEnv) window.AndroidNative.openOverlay(); }
 
-window.onSkyAppSelected = function(pkg) {
+window.onAppSelected = function(pkg) {
   document.getElementById('status').textContent = "正在扫描地图列表...";
   window.AndroidNative.getApkLevelsAndPick(pkg);
 };
@@ -154,20 +526,69 @@ window.doExtractLevel = function(apkPath, entryName, levelName) {
   window.AndroidNative.extractLevelData(apkPath, entryName, levelName);
 };
 
+// 原生解析完成，接收 Base64 数据
 window.loadLevelData = function(base64Data, levelName) {
-  // ⚠️ 此处请替换为你真实的二进制解析逻辑，现使用演示数据测试
+  // ⚠️ 将 base64Data 转回真实 JSON 的代码你可以替换在这里
+  // 以下是演示数据：
   var mockData = {
-    "BstNode_1": { "LevelLink": { "enabled": true, "linkName": "测试有效点", "levelName": "CandleSpace", "transform": [["1","0","0","0"],["0","1","0","0"],["0","0","1","0"],["88.3","12.4","169.3","1"]] } },
-    "BstNode_2": { "LevelLink": { "enabled": false, "linkName": "测试无效点", "levelName": "Prairie_Island", "transform": [["1","0","0","0"],["0","1","0","0"],["0","0","1","0"],["100.0","20.0","-50.0","1"]] } },
+    "BstNode_1": { "LevelLink": { "enabled": true, "linkName": "演示点1", "levelName": "CandleSpace", "transform": [["1","0","0","0"],["0","1","0","0"],["0","0","1","0"],["88.3","12.4","169.3","1"]] } },
+    "BstNode_2": { "LevelLink": { "enabled": false, "linkName": "演示点2", "levelName": "Prairie_Island", "transform": [["1","0","0","0"],["0","1","0","0"],["0","0","1","0"],["100.0","20.0","-50.0","1"]] } },
     "classes": { "LevelLink": { "enabled": true, "linkName": "classes", "transform": [["1","0","0","0"],["0","1","0","0"],["0","0","1","0"],["0.0","0.0","0.0","1"]] } }
   };
   handleParsedJson(mockData);
   document.getElementById('status').textContent = "解析成功！";
 };
 
-/* ============= 核心解析 ============= */
+/* ==========================================
+ * 5. 浏览器导入与导出
+ * ========================================== */
+function importJson() {
+  var f = document.getElementById('jsonFile');
+  f.value = '';
+  f.click();
+}
+
+document.getElementById('jsonFile').addEventListener('change', function (e) {
+  var file = e.target.files && e.target.files[0];
+  if (!file) return;
+  lastSourceName = String(file.name).replace(/\.json$/i, '') || 'skyportal';
+  var reader = new FileReader();
+  reader.onload = function () {
+    try { 
+      handleParsedJson(JSON.parse(reader.result)); 
+      document.getElementById('status').textContent = "解析成功！";
+      showToast('导入成功'); 
+    } catch (err) { showToast('JSON 格式错误'); }
+  };
+  reader.readAsText(file, 'utf-8');
+});
+
+function exportJson() {
+  if (!currentParsedData) { showToast('暂无数据可导出'); return; }
+  var json = JSON.stringify(currentParsedData, null, 2);
+  var d = new Date();
+  var stamp = d.getFullYear() + pad2(d.getMonth()+1) + pad2(d.getDate()) + '_' + pad2(d.getHours()) + pad2(d.getMinutes());
+  var fileName = lastSourceName + '_' + stamp + '.json';
+  
+  if (isAppEnv) window.AndroidNative.exportJson(fileName, json);
+  else {
+    var blob = new Blob([json], { type: 'application/json' });
+    var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fileName; a.click();
+    showToast('下载已开始');
+  }
+}
+function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+
+/* ==========================================
+ * 6. 核心数据解析与渲染
+ * ========================================== */
 function handleParsedJson(data) {
   currentParsedData = data;
+  processPoints(data);
+  document.getElementById('btn-export').style.display = 'block';
+}
+
+function processPoints(data) {
   var extracted = [];
   (function walk(obj) {
     if (!obj || typeof obj !== 'object') return;
@@ -187,13 +608,12 @@ function handleParsedJson(data) {
     var isAvail = p.enabled !== false;
     var name = p.linkName || '未知节点';
     var dest = p.levelName || '未知';
+    var destZh = MAP_DICT[dest] || ''; // 从词典匹配
 
-    // 🌟 核心过滤：过滤名字叫 classes 的，并且坐标全是 0 的假数据
-    if (name === 'classes' || (x === 0 && y === 0 && z === 0)) {
-      continue;
-    }
+    // 过滤无效数据
+    if (name === 'classes' || (x === 0 && y === 0 && z === 0)) continue;
 
-    var pt = { name: name, dest: dest, available: isAvail, x: x, y: y, z: z };
+    var pt = { name: name, dest: dest, destZh: destZh, available: isAvail, x: x, y: y, z: z };
     if (isAvail) avail.push(pt); else dis.push(pt);
   }
   
@@ -201,7 +621,6 @@ function handleParsedJson(data) {
   document.getElementById('tab-available').textContent = '可用 (' + avail.length + ')';
   document.getElementById('tab-disabled').textContent = '禁用 (' + dis.length + ')';
   
-  document.getElementById('btn-export').style.display = 'block';
   renderList();
 }
 
@@ -210,7 +629,11 @@ function renderList() {
   var keyword = document.getElementById('search-input').value.toLowerCase().trim();
   var list = showAvailable ? allPoints.available : allPoints.disabled;
   if (keyword) {
-    list = list.filter(function(p) { return p.name.toLowerCase().indexOf(keyword)!==-1 || p.dest.toLowerCase().indexOf(keyword)!==-1; });
+    list = list.filter(function(p) { 
+      return p.name.toLowerCase().indexOf(keyword)!==-1 || 
+             p.dest.toLowerCase().indexOf(keyword)!==-1 || 
+             (p.destZh && p.destZh.toLowerCase().indexOf(keyword)!==-1); 
+    });
   }
   var c = document.getElementById('point-list');
   c.innerHTML = '';
@@ -223,17 +646,19 @@ function renderList() {
       card.style.animationDelay = (idx * 0.03) + 's';
       var statusTag = p.available ? '可用' : '禁用';
       
+      // 拼接中英双语
+      var destStr = p.dest + (p.destZh ? ' (' + p.destZh + ')' : '');
+
       card.innerHTML = 
         '<div class="pt-title"><span class="tag">[' + statusTag + ']</span> ' + p.name + '</div>' +
-        '<div class="pt-dest"><span class="pt-dest-label">目的地</span><span class="pt-dest-text">' + p.dest + '</span></div>' +
+        '<div class="pt-dest"><span class="pt-dest-label">目的地</span><span class="pt-dest-text">' + destStr + '</span></div>' +
         '<div class="pt-coord-box">X <span class="val">' + p.x.toFixed(1) + '</span> | Z <span class="val">' + p.z.toFixed(1) + '</span> | Y <span class="val">' + p.y.toFixed(1) + '</span></div>';
       
       card.addEventListener('pointerdown', function(e) { createRipple(e, card); });
       
-      // 🌟 核心改动：去掉 click 复制，只保留长按复制
       bindLongPress(card, function() {
         if (isAppEnv) window.AndroidNative.vibrate(50);
-        var txt = p.name + ' | 目的地：' + p.dest + ' | 坐标：X ' + p.x.toFixed(1) + ', Z ' + p.z.toFixed(1) + ', Y ' + p.y.toFixed(1);
+        var txt = p.name + ' | 目的地：' + destStr + ' | 坐标：X ' + p.x.toFixed(1) + ', Z ' + p.z.toFixed(1) + ', Y ' + p.y.toFixed(1);
         if (isAppEnv) window.AndroidNative.copyText(txt);
         else {
           var ta = document.createElement('textarea'); ta.value = txt;
@@ -283,43 +708,6 @@ function createRipple(e, el) {
   el.appendChild(circle);
   setTimeout(function() { circle.remove(); }, 500);
 }
-
-/* ============= 导入导出 ============= */
-function importJson() {
-  var f = document.getElementById('jsonFile');
-  f.value = '';
-  f.click();
-}
-document.getElementById('jsonFile').addEventListener('change', function (e) {
-  var file = e.target.files && e.target.files[0];
-  if (!file) return;
-  lastSourceName = String(file.name).replace(/\.json$/i, '') || 'skyportal';
-  var reader = new FileReader();
-  reader.onload = function () {
-    try { 
-      handleParsedJson(JSON.parse(reader.result)); 
-      document.getElementById('status').textContent = "解析成功！";
-      showToast('导入成功'); 
-    } catch (err) { showToast('JSON 格式错误'); }
-  };
-  reader.readAsText(file, 'utf-8');
-});
-
-function exportJson() {
-  if (!currentParsedData) { showToast('暂无数据可导出'); return; }
-  var json = JSON.stringify(currentParsedData, null, 2);
-  var d = new Date();
-  var stamp = d.getFullYear() + pad2(d.getMonth()+1) + pad2(d.getDate()) + '_' + pad2(d.getHours()) + pad2(d.getMinutes());
-  var fileName = lastSourceName + '_' + stamp + '.json';
-  
-  if (isAppEnv) window.AndroidNative.exportJson(fileName, json);
-  else {
-    var blob = new Blob([json], { type: 'application/json' });
-    var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fileName; a.click();
-    showToast('下载已开始');
-  }
-}
-function pad2(n) { return n < 10 ? '0' + n : '' + n; }
 
 var toastTimer;
 function showToast(msg) {

@@ -2,6 +2,8 @@ package com.sky.portal;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
@@ -10,6 +12,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Vibrator;
 import android.provider.Settings;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
@@ -39,8 +42,6 @@ public class MainActivity extends Activity {
     private static final int FILE_CHOOSER_RESULT_CODE = 1001;
     private static final int REQUEST_CODE_CREATE_DOCUMENT = 1002;
     private static final int REQ_OVERLAY = 2001;
-    
-    // 用于导出保存
     private String pendingJsonContent = null;
 
     @Override
@@ -72,7 +73,8 @@ public class MainActivity extends Activity {
         webView.loadUrl("file:///android_asset/index.html");
     }
 
-    private void showSkyAppPicker(JSONArray appsJson) {
+    // 弹出所有已安装应用供用户选择
+    private void showAllAppsPicker(JSONArray appsJson) {
         runOnUiThread(() -> {
             try {
                 List<String> names = new ArrayList<>();
@@ -84,9 +86,9 @@ public class MainActivity extends Activity {
                 }
                 String[] nameArr = names.toArray(new String[0]);
                 new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                        .setTitle("选择光遇应用")
+                        .setTitle("选择要解析的应用")
                         .setItems(nameArr, (d, which) -> {
-                            webView.evaluateJavascript("javascript:onSkyAppSelected('" + packages.get(which) + "')", null);
+                            webView.evaluateJavascript("javascript:onAppSelected('" + packages.get(which) + "')", null);
                         })
                         .show();
             } catch (Exception e) { e.printStackTrace(); }
@@ -105,7 +107,6 @@ public class MainActivity extends Activity {
             mFilePathCallback.onReceiveValue(results);
             mFilePathCallback = null;
         } 
-        // 🌟 核心修复：处理导出的 JSON 写入
         else if (requestCode == REQUEST_CODE_CREATE_DOCUMENT) {
             if (resultCode == Activity.RESULT_OK && data != null && data.getData() != null) {
                 Uri uri = data.getData();
@@ -133,28 +134,25 @@ public class MainActivity extends Activity {
 
     public class NativeBridge {
         @JavascriptInterface
-        public void pickSkyApps() {
+        public void pickAllApps() {
             new Thread(() -> {
                 try {
                     JSONArray jsonArray = new JSONArray();
                     PackageManager pm = getPackageManager();
-                    List<ApplicationInfo> apps = pm.getInstalledApplications(PackageManager.GET_META_DATA);
-                    
-                    for (ApplicationInfo app : apps) {
-                        String appName = pm.getApplicationLabel(app).toString();
-                        String pkgName = app.packageName;
-                        if (appName.contains("光遇") || appName.toLowerCase().contains("sky") || pkgName.toLowerCase().contains("sky")) {
-                            JSONObject obj = new JSONObject();
-                            obj.put("appName", appName);
-                            obj.put("packageName", pkgName);
-                            jsonArray.put(obj);
-                        }
+                    // 获取所有有启动图标的用户应用
+                    Intent mainIntent = new Intent(Intent.ACTION_MAIN, null);
+                    mainIntent.addCategory(Intent.CATEGORY_LAUNCHER);
+                    List<android.content.pm.ResolveInfo> apps = pm.queryIntentActivities(mainIntent, 0);
+
+                    for (android.content.pm.ResolveInfo ri : apps) {
+                        String appName = ri.loadLabel(pm).toString();
+                        String pkgName = ri.activityInfo.packageName;
+                        JSONObject obj = new JSONObject();
+                        obj.put("appName", appName);
+                        obj.put("packageName", pkgName);
+                        jsonArray.put(obj);
                     }
-                    if (jsonArray.length() > 0) {
-                        showSkyAppPicker(jsonArray);
-                    } else {
-                        mainHandler.post(() -> Toast.makeText(MainActivity.this, "未找到包含光遇/Sky的应用", Toast.LENGTH_SHORT).show());
-                    }
+                    showAllAppsPicker(jsonArray);
                 } catch (Exception e) { e.printStackTrace(); }
             }).start();
         }
@@ -167,6 +165,7 @@ public class MainActivity extends Activity {
                     PackageManager pm = getPackageManager();
                     ApplicationInfo appInfo = pm.getApplicationInfo(packageName, 0);
                     ArrayList<String> apkPaths = new ArrayList<>();
+                    
                     if (appInfo.sourceDir != null) apkPaths.add(appInfo.sourceDir);
                     if (appInfo.splitSourceDirs != null) {
                         for (String split : appInfo.splitSourceDirs) apkPaths.add(split);
@@ -178,10 +177,15 @@ public class MainActivity extends Activity {
                         while (entries.hasMoreElements()) {
                             ZipEntry entry = entries.nextElement();
                             String name = entry.getName();
-                            if (name.toLowerCase().contains("/levels/") && name.endsWith("/objects.level.bin")) {
+                            String lowerName = name.toLowerCase();
+                            
+                            // 只匹配 assets/Data/Levels/ 下的 Objects.level.bin
+                            if (lowerName.startsWith("assets/data/levels/") && lowerName.endsWith("/objects.level.bin")) {
                                 String[] parts = name.split("/");
+                                String levelName = parts[parts.length - 2];
+                                
                                 JSONObject levelObj = new JSONObject();
-                                levelObj.put("levelName", parts[parts.length - 2]);
+                                levelObj.put("levelName", levelName);
                                 levelObj.put("entryName", name);
                                 levelObj.put("apkPath", apkPath);
                                 levelsArray.put(levelObj);
@@ -201,7 +205,7 @@ public class MainActivity extends Activity {
                                 paths.add(obj.getString("apkPath"));
                                 entries.add(obj.getString("entryName"));
                             }
-                            if (names.isEmpty()) { Toast.makeText(MainActivity.this, "未找到地图", Toast.LENGTH_SHORT).show(); return; }
+                            if (names.isEmpty()) { Toast.makeText(MainActivity.this, "该包未找到地图", Toast.LENGTH_SHORT).show(); return; }
                             
                             new AlertDialog.Builder(MainActivity.this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                                     .setTitle("选择地图")
@@ -234,7 +238,6 @@ public class MainActivity extends Activity {
             }).start();
         }
 
-        // 🌟 修复：重新提供导出接口
         @JavascriptInterface
         public void exportJson(String fileName, String jsonContent) {
             pendingJsonContent = jsonContent;
@@ -247,14 +250,14 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void copyText(String text) {
-            android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-            cm.setPrimaryClip(android.content.ClipData.newPlainText("coord", text));
+            ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(ClipData.newPlainText("coord", text));
             mainHandler.post(() -> Toast.makeText(MainActivity.this, "已复制", Toast.LENGTH_SHORT).show());
         }
 
         @JavascriptInterface
         public void vibrate(int ms) {
-            android.os.Vibrator v = (android.os.Vibrator) getSystemService(VIBRATOR_SERVICE);
+            Vibrator v = (Vibrator) getSystemService(VIBRATOR_SERVICE);
             if (v != null) v.vibrate(ms);
         }
 
