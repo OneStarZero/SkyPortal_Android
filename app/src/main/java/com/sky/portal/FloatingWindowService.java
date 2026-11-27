@@ -4,7 +4,12 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.Service;
+import android.app.usage.UsageStats;
+import android.app.usage.UsageStatsManager;
+import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
 import android.graphics.PixelFormat;
 import android.os.Build;
 import android.os.IBinder;
@@ -16,8 +21,16 @@ import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Enumeration;
+import java.util.List;
+import java.util.SortedMap;
+import java.util.TreeMap;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -39,14 +52,6 @@ public class FloatingWindowService extends Service {
         initPanel();
     }
 
-    @Override
-    public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent != null && "ACTION_CLOSE".equals(intent.getAction())) {
-            stopSelf();
-        }
-        return START_NOT_STICKY;
-    }
-
     private Notification buildNotification() {
         String channelId = "skyportal_float";
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -65,14 +70,13 @@ public class FloatingWindowService extends Service {
         ballParams.gravity = Gravity.TOP | Gravity.START;
         ballParams.x = 100; ballParams.y = 300;
         windowManager.addView(floatBall, ballParams);
-
         floatBall.setOnTouchListener(new DragTouchListener());
         floatBall.setOnClickListener(v -> togglePanel());
     }
 
     private void initPanel() {
         panel = LayoutInflater.from(this).inflate(R.layout.view_float_panel, null);
-        panelParams = new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, ballParams.type, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
+        panelParams = new WindowManager.LayoutParams(260 * (int)getResources().getDisplayMetrics().density, WindowManager.LayoutParams.WRAP_CONTENT, ballParams.type, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
         panelParams.gravity = Gravity.CENTER;
         panel.setVisibility(View.GONE);
         windowManager.addView(panel, panelParams);
@@ -81,12 +85,9 @@ public class FloatingWindowService extends Service {
         webView.getSettings().setJavaScriptEnabled(true);
         webView.addJavascriptInterface(new FloatBridge(), "AndroidNative");
         webView.loadUrl("file:///android_asset/float.html");
-
-        panel.findViewById(R.id.btn_close).setOnClickListener(v -> hidePanel());
     }
 
     private void togglePanel() { panel.setVisibility(panel.getVisibility() == View.GONE ? View.VISIBLE : View.GONE); }
-    private void hidePanel() { panel.setVisibility(View.GONE); }
 
     private class DragTouchListener implements View.OnTouchListener {
         private int initX, initY; private float touchX, touchY; private boolean moved;
@@ -105,50 +106,94 @@ public class FloatingWindowService extends Service {
     @Override public IBinder onBind(Intent intent) { return null; }
     @Override public void onDestroy() { super.onDestroy(); if (floatBall != null) windowManager.removeView(floatBall); if (panel != null) windowManager.removeView(panel); }
 
-    // 专门给悬浮窗用的桥接
     public class FloatBridge {
+        // 实时抓取当前前台进程
         @JavascriptInterface
         public String getCurrentForegroundApp() {
-            android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
-            java.util.List<android.app.ActivityManager.RunningAppProcessInfo> processes = am.getRunningAppProcesses();
-            if (processes != null) {
-                for (android.app.ActivityManager.RunningAppProcessInfo process : processes) {
-                    if (process.importance == android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND) return process.processName;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                UsageStatsManager usm = (UsageStatsManager) getSystemService(Context.USAGE_STATS_SERVICE);
+                long time = System.currentTimeMillis();
+                List<UsageStats> appList = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, time - 1000 * 60 * 60, time);
+                if (appList != null && appList.size() > 0) {
+                    SortedMap<Long, UsageStats> mySortedMap = new TreeMap<>();
+                    for (UsageStats usageStats : appList) {
+                        mySortedMap.put(usageStats.getLastTimeUsed(), usageStats);
+                    }
+                    if (!mySortedMap.isEmpty()) {
+                        return mySortedMap.get(mySortedMap.lastKey()).getPackageName();
+                    }
                 }
             }
-            return "com.netease.sky"; // 默认兜底
+            return null;
+        }
+
+        // 悬浮窗内的动态过滤应用列表（用于手动切图）
+        @JavascriptInterface
+        public void pickSkyApps() {
+            new Thread(() -> {
+                try {
+                    JSONArray jsonArray = new JSONArray();
+                    PackageManager pm = getPackageManager();
+                    List<ApplicationInfo> apps = pm.getInstalledApplications(PackageManager.GET_META_DATA);
+                    for (ApplicationInfo app : apps) {
+                        String appName = pm.getApplicationLabel(app).toString();
+                        String pkgName = app.packageName;
+                        if (appName.contains("光遇") || appName.toLowerCase().contains("sky") || pkgName.toLowerCase().contains("sky")) {
+                            JSONObject obj = new JSONObject();
+                            obj.put("appName", appName);
+                            obj.put("packageName", pkgName);
+                            jsonArray.put(obj);
+                        }
+                    }
+                    final String js = "javascript:showNativeApps(" + jsonArray.toString() + ")";
+                    new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> webView.evaluateJavascript(js, null));
+                } catch (Exception e) { e.printStackTrace(); }
+            }).start();
         }
 
         @JavascriptInterface
         public void getApkLevels(String pkg) {
             new Thread(() -> {
                 try {
-                    android.content.pm.PackageManager pm = getPackageManager();
-                    android.content.pm.ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
-                    String apkPath = ai.sourceDir;
-                    
-                    ZipFile zipFile = new ZipFile(apkPath);
-                    java.util.Enumeration<? extends ZipEntry> entries = zipFile.entries();
+                    JSONArray levelsArray = new JSONArray();
+                    PackageManager pm = getPackageManager();
+                    ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
+                    ZipFile zipFile = new ZipFile(ai.sourceDir);
+                    Enumeration<? extends ZipEntry> entries = zipFile.entries();
                     while (entries.hasMoreElements()) {
                         ZipEntry entry = entries.nextElement();
-                        if (entry.getName().toLowerCase().contains("/levels/") && entry.getName().toLowerCase().endsWith("/objects.level.bin")) {
-                            InputStream is = zipFile.getInputStream(entry);
-                            java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
-                            byte[] buf = new byte[8192]; int len;
-                            while ((len = is.read(buf)) != -1) baos.write(buf, 0, len);
-                            is.close(); zipFile.close();
-                            
-                            // 这里为了演示，直接传回前端一段测试 JSON。实际你需在前端用 JS 解析二进制。
-                            String fakeJson = "{\"BstNode_1\":{\"LevelLink\":{\"enabled\":true,\"linkName\":\"抓取的节点\",\"levelName\":\"CandleSpace\",\"transform\":[[\"1\",\"0\",\"0\",\"0\"],[\"0\",\"1\",\"0\",\"0\"],[\"0\",\"0\",\"1\",\"0\"],[\"88.3\",\"12.4\",\"169.3\",\"1\"]]}}}";
-                            final String safeJson = fakeJson.replace("'", "\\'");
-                            
-                            new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
-                                webView.evaluateJavascript("javascript:receiveFloatData('" + safeJson + "')", null);
-                            });
-                            return; // 只解析第一个地图演示
+                        String name = entry.getName();
+                        if (name.toLowerCase().contains("/levels/") && name.endsWith("/objects.level.bin")) {
+                            String[] parts = name.split("/");
+                            JSONObject levelObj = new JSONObject();
+                            levelObj.put("levelName", parts[parts.length - 2]);
+                            levelObj.put("entryName", name);
+                            levelObj.put("apkPath", ai.sourceDir);
+                            levelsArray.put(levelObj);
                         }
                     }
                     zipFile.close();
+                    final String js = "javascript:showApkLevels(" + levelsArray.toString() + ")";
+                    new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> webView.evaluateJavascript(js, null));
+                } catch (Exception e) { e.printStackTrace(); }
+            }).start();
+        }
+
+        @JavascriptInterface
+        public void extractLevelData(String apkPath, String entryName, String levelName) {
+            new Thread(() -> {
+                try {
+                    ZipFile zipFile = new ZipFile(apkPath);
+                    ZipEntry entry = zipFile.getEntry(entryName);
+                    if (entry == null) return;
+                    InputStream is = zipFile.getInputStream(entry);
+                    ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                    byte[] buffer = new byte[8192];
+                    int read;
+                    while ((read = is.read(buffer)) != -1) baos.write(buffer, 0, read);
+                    is.close(); zipFile.close();
+                    String base64Data = android.util.Base64.encodeToString(baos.toByteArray(), android.util.Base64.NO_WRAP);
+                    new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> webView.evaluateJavascript("javascript:loadLevelData('" + base64Data + "', '" + levelName + "')", null));
                 } catch (Exception e) { e.printStackTrace(); }
             }).start();
         }
@@ -157,14 +202,7 @@ public class FloatingWindowService extends Service {
         public void copyText(String text) {
             android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
             cm.setPrimaryClip(android.content.ClipData.newPlainText("coord", text));
-            new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> 
-                android.widget.Toast.makeText(FloatingWindowService.this, "已复制", android.widget.Toast.LENGTH_SHORT).show()
-            );
-        }
-        
-        @JavascriptInterface
-        public void closeOverlay() {
-            new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> stopSelf());
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> android.widget.Toast.makeText(FloatingWindowService.this, "已复制", android.widget.Toast.LENGTH_SHORT).show());
         }
     }
 }

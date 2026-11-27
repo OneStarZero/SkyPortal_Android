@@ -1,23 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="320dp"
+    android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
     android:background="@drawable/bg_float_panel"
-    android:padding="12dp">
+    android:padding="16dp">
 
     <WebView
         android:id="@+id/float_webview"
         android:layout_width="match_parent"
-        android:layout_height="450dp" />
+        android:layout_height="400dp" />
 
     <Button
         android:id="@+id/btn_close"
         android:layout_width="match_parent"
-        android:layout_height="40dp"
-        android:layout_marginTop="10dp"
+        android:layout_height="36dp"
+        android:layout_marginTop="12dp"
         android:background="@drawable/bg_btn_ghost"
-        android:text="收起"
-        android:textColor="@color/text_primary"
-        android:textSize="14sp" />
+        android:text="收起悬浮窗"
+        android:textColor="#E8ECF8"
+        android:textSize="13sp" />
 </LinearLayout>

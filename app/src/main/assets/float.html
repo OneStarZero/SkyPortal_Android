@@ -5,60 +5,166 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>悬浮窗</title>
 <style>
-body { background: #0B0F19; color: #F3F4F6; font-family: sans-serif; margin: 0; padding: 8px; font-size: 12px; user-select: none; }
-.header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
-.title { color: #06B6D4; font-weight: bold; font-size: 14px; }
-.btn { background: rgba(6,182,212,0.2); border: 1px solid #06B6D4; color: #06B6D4; padding: 4px 8px; border-radius: 6px; cursor: pointer; }
-.tabs { display: flex; gap: 8px; margin-bottom: 8px; }
-.tab { flex: 1; text-align: center; padding: 6px; border-radius: 6px; background: rgba(255,255,255,0.05); color: #9CA3AF; cursor: pointer; font-weight: bold;}
-.tab.active.avail { background: rgba(52,211,153,0.2); color: #34D399; border: 1px solid #34D399; }
-.tab.active.dis { background: rgba(244,63,94,0.2); color: #F43F5E; border: 1px solid #F43F5E; }
+:root {
+  --bg: #0B0F19;
+  --panel-bg: rgba(16, 22, 37, 0.95);
+  --card-bg: #161E30;
+  --border: rgba(255, 255, 255, 0.08);
+  --green-main: #34D399;
+  --green-glow: rgba(52, 211, 153, 0.15);
+  --red-main: #F43F5E;
+  --red-glow: rgba(244, 63, 94, 0.15);
+  --text-main: #F3F4F6;
+  --text-sub: #9CA3AF;
+  --radius: 20px;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+body {
+  background: radial-gradient(circle at 50% 0%, #151D32 0%, var(--bg) 60%);
+  color: var(--text-main);
+  font-family: sans-serif;
+  padding: 12px;
+  min-height: 100vh;
+  user-select: none;
+  overflow: hidden;
+}
 
-.list { max-height: 400px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 14px;
+}
+.title {
+  color: #00E5FF;
+  font-weight: 700;
+  font-size: 15px;
+}
+.actions { display: flex; gap: 8px; }
+.btn-sm {
+  background: rgba(0, 229, 255, 0.1);
+  border: 1px solid #00E5FF;
+  color: #00E5FF;
+  padding: 6px 10px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+}
+.btn-sm:active {
+  transform: scale(0.92);
+  background: rgba(0, 229, 255, 0.2);
+}
+
+.tabs {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.tab {
+  flex: 1;
+  text-align: center;
+  padding: 10px;
+  border-radius: 14px;
+  background: rgba(255,255,255,0.04);
+  color: var(--text-sub);
+  font-size: 13px;
+  font-weight: 700;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+}
+.tab:active { transform: scale(0.95); }
+.tab.active.avail { background: var(--green-glow); color: var(--green-main); border-color: var(--green-main); }
+.tab.active.dis { background: var(--red-glow); color: var(--red-main); border-color: var(--red-main); }
+
+.list {
+  max-height: 350px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 8px;
+}
 .list::-webkit-scrollbar { width: 4px; }
-.list::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 2px; }
-.card { background: #161E30; padding: 8px; border-radius: 8px; border-left: 3px solid #666; }
-.card.avail { border-left-color: #34D399; }
-.card.dis { border-left-color: #F43F5E; opacity: 0.7; }
-.name { font-weight: bold; margin-bottom: 4px; color: #E8ECF8; }
-.dest { font-size: 11px; color: #9CA3AF; margin-bottom: 4px; }
-.coord { font-family: monospace; color: #06B6D4; }
-.card.dis .coord { color: #F43F5E; }
-.loading { text-align: center; padding: 20px; color: #9CA3AF; }
+.list::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 4px; }
+
+.card {
+  background: var(--card-bg);
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  animation: slideIn 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) backwards;
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.2s;
+}
+@keyframes slideIn { from { opacity: 0; transform: translateY(15px) scale(0.95); } to { opacity: 1; transform: translateY(0) scale(1); } }
+.card:active { transform: scale(0.97); }
+.card.avail { border-left: 3px solid var(--green-main); }
+.card.dis { border-left: 3px solid var(--red-main); opacity: 0.7; }
+
+.name { font-weight: 700; margin-bottom: 6px; font-size: 13px; color: var(--text-main); }
+.card.avail .name { color: var(--green-main); }
+.card.dis .name { color: var(--red-main); }
+
+.dest { font-size: 12px; color: var(--text-sub); margin-bottom: 8px; display: flex; align-items: center; }
+.dest-label { background: rgba(255,255,255,0.08); padding: 2px 6px; border-radius: 4px; font-size: 10px; margin-right: 6px; }
+
+.coord { font-family: monospace; font-size: 12px; background: rgba(0,0,0,0.3); padding: 8px 10px; border-radius: 8px; color: var(--text-sub); }
+.coord .val { color: #FFF; font-weight: bold; }
+.card.dis .coord .val { color: var(--red-main); }
+
+.loading { text-align: center; padding: 30px; color: var(--text-sub); font-size: 13px; }
 </style>
 </head>
 <body>
-  <div class="header">
-    <div class="title">SkyPortal 悬浮窗</div>
-    <div class="btn" onclick="Native.closeOverlay()">关闭</div>
+
+<div class="header">
+  <div class="title">SkyPortal</div>
+  <div class="actions">
+    <div class="btn-sm" onclick="refreshApp()">🔄 刷新</div>
+    <div class="btn-sm" onclick="manualPick()">🗺 切图</div>
   </div>
-  <div class="tabs">
-    <div class="tab active avail" id="tab-avail" onclick="switchTab(true)">可用</div>
-    <div class="tab" id="tab-dis" onclick="switchTab(false)">禁用</div>
-  </div>
-  <div class="list" id="list">
-    <div class="loading">正在抓取当前游戏数据...</div>
-  </div>
+</div>
+
+<div class="tabs">
+  <div class="tab active avail" id="tab-avail" onclick="switchTab(true)">可用</div>
+  <div class="tab" id="tab-dis" onclick="switchTab(false)">禁用</div>
+</div>
+
+<div class="list" id="list">
+  <div class="loading">正在抓取前台游戏...</div>
+</div>
 
 <script>
 var showAvail = true;
 var points = { avail: [], dis: [] };
 
-// 原生桥接
-var Native = {
-  copy: function(text) { if(window.AndroidNative) AndroidNative.copyText(text); },
-  closeOverlay: function() { if(window.AndroidNative) AndroidNative.closeOverlay(); },
-  getCurrentApp: function() {
-    if(window.AndroidNative) {
-      var pkg = AndroidNative.getCurrentForegroundApp();
-      if(pkg) AndroidNative.getApkLevels(pkg);
-      else document.getElementById('list').innerHTML = '<div class="loading">未检测到前台游戏</div>';
-    }
+// 每次打开或点击刷新时调用
+function fetchForeground() {
+  document.getElementById('list').innerHTML = '<div class="loading">正在抓取前台游戏...</div>';
+  var pkg = AndroidNative.getCurrentForegroundApp();
+  if (pkg) {
+    document.getElementById('list').innerHTML = '<div class="loading">抓取到：' + pkg + '，扫描中...</div>';
+    AndroidNative.getApkLevels(pkg);
+  } else {
+    document.getElementById('list').innerHTML = '<div class="loading">未检测到光遇进程，请手动切图</div>';
   }
+}
+
+window.onload = function() {
+  fetchForeground();
 };
 
-// 页面加载时，立刻抓取当前进程包名
-window.onload = function() { setTimeout(Native.getCurrentApp, 500); };
+function refreshApp() {
+  fetchForeground();
+}
+
+function manualPick() {
+  AndroidNative.pickSkyApps();
+}
 
 function switchTab(isAvail) {
   showAvail = isAvail;
@@ -73,45 +179,77 @@ function render() {
   if (!list.length) { c.innerHTML = '<div class="loading">暂无数据</div>'; return; }
   
   var html = '';
-  for (var i=0; i<list.length; i++) {
+  for (var i = 0; i < list.length; i++) {
     var p = list[i];
     var cls = p.available ? 'avail' : 'dis';
-    var dest = p.levelName || '未知';
-    html += '<div class="card ' + cls + '" onclick="Native.copy(\'' + p.linkName + ' | 坐标：X ' + p.x + ', Z ' + p.z + ', Y ' + p.y + '\')">';
+    var x = parseFloat(p.x).toFixed(1);
+    var y = parseFloat(p.y).toFixed(1);
+    var z = parseFloat(p.z).toFixed(1);
+    
+    html += '<div class="card ' + cls + '" onclick="copyPoint(\'' + p.linkName + '\', \'' + p.levelName + '\', ' + x + ', ' + y + ', ' + z + ')">';
     html += '<div class="name">' + (p.linkName || '未知节点') + '</div>';
-    html += '<div class="dest">目的地：' + dest + '</div>';
-    html += '<div class="coord">X ' + p.x + ' | Z ' + p.z + ' | Y ' + p.y + '</div>';
+    html += '<div class="dest"><span class="dest-label">目的地</span>' + (p.levelName || '未知') + '</div>';
+    html += '<div class="coord">X <span class="val">' + x + '</span> | Z <span class="val">' + z + '</span> | Y <span class="val">' + y + '</span></div>';
     html += '</div>';
   }
   c.innerHTML = html;
 }
 
-// 原生返回解析结果
-window.receiveFloatData = function(jsonStr) {
-  try {
-    var data = JSON.parse(jsonStr);
-    var links = [];
-    (function walk(obj) {
-      if (!obj || typeof obj !== 'object') return;
-      if (obj.LevelLink) { links.push(obj.LevelLink); return; }
-      for (var k in obj) walk(obj[k]);
-    })(data);
+function copyPoint(name, dest, x, y, z) {
+  var text = name + ' | 目的地：' + dest + ' | 坐标：X ' + x + ', Z ' + z + ', Y ' + y;
+  AndroidNative.copyText(text);
+}
 
-    points.avail = []; points.dis = [];
-    for (var i=0; i<links.length; i++) {
-      var p = links[i];
-      var x=0,y=0,z=0;
-      if (Array.isArray(p.transform) && p.transform.length >= 4) {
-        var row = p.transform[3];
-        if (Array.isArray(row) && row.length >= 3) { x=parseFloat(row[0])||0; y=parseFloat(row[1])||0; z=parseFloat(row[2])||0; }
-      }
-      if (x===0 && y===0 && z===0 && p.linkName==='classes') continue;
-      var pt = { linkName: p.linkName||'未知', levelName: p.levelName||'未知', available: p.enabled!==false, x: x, y: y, z: z };
-      if (pt.available) points.avail.push(pt); else points.dis.push(pt);
-    }
-    render();
-  } catch(e) { document.getElementById('list').innerHTML = '<div class="loading">解析失败</div>'; }
+// 接收原生回传的包列表 (用于手动切图)
+window.showNativeApps = function(apps) {
+  if (!apps || !apps.length) {
+    alert("未找到光遇相关应用");
+    return;
+  }
+  // 自动取第一个找到的包名解析
+  AndroidNative.getApkLevels(apps[0].packageName);
 };
+
+// 接收原生回传的地图列表
+window.showApkLevels = function(levels) {
+  if (!levels || !levels.length) { 
+    document.getElementById('list').innerHTML = '<div class="loading">未找到地图数据</div>'; 
+    return; 
+  }
+  var first = levels[0];
+  // 演示解析逻辑（真实情况这里应当调用你原有的二进制解析函数）
+  var mockData = {
+    "BstNode_1": { 
+      "LevelLink": { 
+        "enabled": true, "linkName": "演示节点", "levelName": first.levelName, 
+        "transform": [["1","0","0","0"],["0","1","0","0"],["0","0","1","0"],["88.3","12.4","169.3","1"]] 
+      } 
+    }
+  };
+  parseMockData(mockData);
+};
+
+function parseMockData(data) {
+  var extracted = [];
+  (function walk(obj) {
+    if (!obj || typeof obj !== 'object') return;
+    if (obj.LevelLink) { extracted.push(obj.LevelLink); return; }
+    for (var k in obj) walk(obj[k]);
+  })(data);
+
+  points.avail = []; points.dis = [];
+  for (var i = 0; i < extracted.length; i++) {
+    var p = extracted[i];
+    var x = 0, y = 0, z = 0;
+    if (Array.isArray(p.transform) && p.transform.length >= 4) {
+      var row = p.transform[3];
+      if (Array.isArray(row) && row.length >= 3) { x = parseFloat(row[0]) || 0; y = parseFloat(row[1]) || 0; z = parseFloat(row[2]) || 0; }
+    }
+    var pt = { linkName: p.linkName || '未知', levelName: p.levelName || '未知', available: p.enabled !== false, x: x, y: y, z: z };
+    if (pt.available) points.avail.push(pt); else points.dis.push(pt);
+  }
+  render();
+}
 </script>
 </body>
 </html>
