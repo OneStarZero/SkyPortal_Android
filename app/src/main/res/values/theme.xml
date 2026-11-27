@@ -1,10 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 换成系统内置的 NoActionBar 主题，无需任何依赖 -->
     <style name="Theme.SkyPortal" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/bg_deep</item>
-        <item name="android:statusBarColor">@color/bg_deep</item>
-        <item name="android:navigationBarColor">@color/bg_deep</item>
+        <item name="android:windowBackground">#0B0F19</item>
+        <item name="android:statusBarColor">#0B0F19</item>
+        <item name="android:navigationBarColor">#0B0F19</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
 </resources>
