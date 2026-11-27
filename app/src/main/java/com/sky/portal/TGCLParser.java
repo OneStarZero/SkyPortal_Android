@@ -144,7 +144,7 @@ public class TGCLParser {
                     JSONArray mat = new JSONArray();
                     for (int r = 0; r < 4; r++) {
                         JSONArray row = new JSONArray();
-                        for (int col = 0; c = 0; col < 4; col++) { // 修正笔误
+                        for (int col = 0; col < 4; col++) { // 修正笔误
                             float f = ByteBuffer.wrap(data, offset, 4).order(ByteOrder.LITTLE_ENDIAN).getFloat();
                             offset += 4;
                             row.put(String.valueOf(f));
