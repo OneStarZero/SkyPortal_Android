@@ -10,34 +10,26 @@ android {
         applicationId "com.sky.portal"
         minSdk 24
         targetSdk 34
-        versionCode 10
-        versionName "0.1.0"
-    }
-
-    // 🌟 核心：读取环境变量进行签名
-    signingConfigs {
-        release {
-            // 对应 workflow 里注入的 KEYSTORE_FILE
-            storeFile file(System.getenv("KEYSTORE_FILE") ?: "release.keystore")
-            // 对应 GitHub Secrets 里的密码和别名
-            storePassword System.getenv("KEYSTORE_PASSWORD")
-            keyAlias System.getenv("KEY_ALIAS")
-            keyPassword System.getenv("KEY_PASSWORD")
-        }
+        versionCode 11
+        versionName "0.1.1"
     }
 
     buildTypes {
         release {
             minifyEnabled true
             shrinkResources true
-            // 应用签名配置
-            signingConfig signingConfigs.release
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
-    
+
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_1_8
-        targetCompatibility JavaVersion.VERSION_1_8
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
     }
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.6.1'
+    implementation 'com.google.android.material:material:1.11.0'
+    implementation 'androidx.core:core:1.12.0'
 }

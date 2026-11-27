@@ -1,936 +1,410 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <title>光遇传送点解析</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>SkyPortal</title>
+<style>
+:root {
+  --bg: #0B0F19;
+  --panel-bg: rgba(16, 22, 37, 0.95); /* 减少透明，降低 GPU 负载 */
+  --card-bg: #161E30;                 /* 平替毛玻璃的纯色卡片 */
+  --border: rgba(255, 255, 255, 0.08);
+  
+  /* 可用：翡翠绿 */
+  --green-main: #34D399;
+  --green-glow: rgba(52, 211, 153, 0.15);
+  
+  /* 禁用：玫瑰红 */
+  --red-main: #F43F5E;
+  --red-glow: rgba(244, 63, 94, 0.15);
+  
+  --text-main: #F3F4F6;
+  --text-sub: #9CA3AF;
+  --radius: 16px;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+body {
+  background: var(--bg);
+  background: radial-gradient(circle at 50% 0%, #151D32 0%, var(--bg) 70%);
+  color: var(--text-main);
+  font-family: -apple-system, "Segoe UI", Roboto, "PingFang SC", sans-serif;
+  padding: 16px 16px 140px 16px;
+  min-height: 100vh;
+  -webkit-user-select: none;
+  user-select: none;
+  overflow-x: hidden;
+}
+@supports (padding: env(safe-area-inset-bottom)) {
+  body { padding-bottom: calc(140px + env(safe-area-inset-bottom)); }
+}
 
-    <script src="./jszip.min.js"></script>
+/* ====== 顶部按钮区 ====== */
+.top-actions { display: flex; flex-direction: column; gap: 12px; margin-bottom: 20px; position: relative; z-index: 10; }
+.btn-large {
+  width: 100%; padding: 15px; border-radius: var(--radius); border: 1px solid rgba(255,255,255,0.05);
+  color: #FFF; font-size: 15px; font-weight: 600; text-align: center;
+  cursor: pointer; 
+  /* 极速响应，仅对 transform 和 opacity 做动画 */
+  transition: transform 0.15s cubic-bezier(0.175, 0.885, 0.32, 1.275), opacity 0.15s;
+  position: relative; overflow: hidden;
+  will-change: transform;
+}
+.btn-large:active { transform: scale(0.94); opacity: 0.8; }
+.btn-primary { 
+  background: linear-gradient(135deg, #4F46E5, #06B6D4); 
+  box-shadow: 0 6px 20px rgba(79, 70, 229, 0.3); border: none;
+}
+.btn-ghost { 
+  background: rgba(255,255,255,0.04); 
+  color: var(--text-main); border: 1px solid rgba(255,255,255,0.1);
+}
+.btn-ghost:active { background: rgba(255,255,255,0.08); }
 
-    <style>
-        :root {
-            --bg-color: #0a0a0c;
-            --card-bg: rgba(28, 28, 35, 0.85);
-            --text-main: #ffffff;
-            --text-sub: #a0a0b0;
-            --accent-green: #00ffaa;
-            --accent-red: #ff4466;
-            --btn-blue: #3a66ff;
-            --border-radius: 16px;
-        }
+/* ====== 状态栏 ====== */
+.status { font-size: 13px; color: var(--text-sub); padding: 0 4px 12px; line-height: 1.5; text-align: center; font-weight: 500;}
 
-        * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
-        ::-webkit-scrollbar { width: 0px; background: transparent; }
-        html, body {
-            height: 100%; overflow: hidden; background-color: var(--bg-color); color: var(--text-main);
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-            user-select: none; display: flex; flex-direction: column; transform: translate3d(0, 0, 0); -webkit-overflow-scrolling: touch;
-        }
+/* ====== 卡片列表 (性能优化核心) ====== */
+.point-list { display: flex; flex-direction: column; gap: 12px; }
+.point-card {
+  background: var(--card-bg);
+  border-radius: var(--radius);
+  padding: 16px;
+  border: 1px solid var(--border);
+  /* 使用快速动画和硬件加速 */
+  transition: transform 0.15s ease-out, background-color 0.15s;
+  animation: slideIn 0.3s ease-out backwards;
+  position: relative; overflow: hidden;
+  will-change: transform, background-color;
+}
+@keyframes slideIn {
+  from { opacity: 0; transform: translateY(15px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.point-card:active { transform: scale(0.97); background-color: #1F293D; }
 
-        .aurora-bg { position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: -1; overflow: hidden; pointer-events: none; opacity: 0.4; }
-        .aurora-blob { position: absolute; border-radius: 50%; filter: blur(40px); animation: float 20s infinite alternate ease-in-out; will-change: transform; transform: translate3d(0, 0, 0); }
-        .blob-1 { width: 200px; height: 200px; background: #00ffaa; top: -5%; left: -5%; }
-        .blob-2 { width: 250px; height: 250px; background: #3a66ff; bottom: 5%; right: -10%; animation-delay: -7s; }
-        @keyframes float { 0% { transform: translate3d(0, 0, 0) scale(1); } 100% { transform: translate3d(40px, 60px, 0) scale(1.1); } }
+/* 可用卡片 */
+.point-card.avail {
+  border-left: 4px solid var(--green-main);
+  box-shadow: -2px 0 10px var(--green-glow);
+}
+.point-card.avail .pt-title { color: var(--green-main); }
+.point-card.avail .tag { background: var(--green-glow); color: var(--green-main); border: 1px solid rgba(52,211,153,0.3); }
+.point-card.avail .val { color: var(--green-main); }
 
-        .top-bar { flex-shrink: 0; padding: 15px 15px 10px 15px; padding-top: max(15px, env(safe-area-inset-top)); z-index: 10; display: flex; flex-direction: column; gap: 10px; }
-        .btn-import {
-            width: 100%; background: linear-gradient(135deg, #3a66ff, #6a33ff); color: white; border: none;
-            padding: 16px; font-size: 16px; font-weight: bold; border-radius: var(--border-radius);
-            box-shadow: 0 4px 10px rgba(58, 102, 255, 0.2); transition: transform 0.1s cubic-bezier(0.34, 1.56, 0.64, 1);
-            transform: translate3d(0, 0, 0); cursor: pointer;
-        }
-        .btn-import:active { transform: scale(0.95) translate3d(0, 0, 0); }
-        .btn-apk { background: linear-gradient(135deg, #00b09b, #96c93d); box-shadow: 0 4px 10px rgba(0, 176, 155, 0.2); }
-        
-        .action-bar { display: none; gap: 10px; margin-bottom: 5px; }
-        .btn-action { flex: 1; background: linear-gradient(135deg, #ff4466, #ff8844); color: white; border: none; padding: 12px; font-size: 14px; font-weight: bold; border-radius: var(--border-radius); cursor: pointer; }
-        .btn-export { background: linear-gradient(135deg, #f59e0b, #eab308); color: #000; }
+/* 禁用卡片 (瞬间变暗，拒绝拖泥带水) */
+.point-card.disabled {
+  border-left: 4px solid var(--red-main);
+  box-shadow: -2px 0 10px var(--red-glow);
+  opacity: 0.65; /* 直接变暗，无延迟 */
+}
+.point-card.disabled .pt-title { color: var(--red-main); }
+.point-card.disabled .tag { background: var(--red-glow); color: var(--red-main); border: 1px solid rgba(244,63,94,0.3); }
+.point-card.disabled .val { color: var(--red-main); }
 
-        .list-container { flex: 1; overflow-y: auto; padding: 0 15px 10px 15px; position: relative; }
-        .card {
-            background: var(--card-bg); border: 1px solid rgba(255, 255, 255, 0.05); border-radius: var(--border-radius);
-            padding: 16px 20px; margin-bottom: 14px; position: relative; overflow: hidden;
-            transition: transform 0.12s cubic-bezier(0.34, 1.56, 0.64, 1); transform: translate3d(0, 0, 0);
-            will-change: transform; box-shadow: inset 4px 0 0 0 transparent;
-        }
-        .card:active { transform: scale(0.96) translate3d(0, 0, 0); background: rgba(40, 40, 50, 0.9); }
-        .card-anim { animation: slideIn 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
-        @keyframes slideIn { 0% { opacity: 0; transform: translate3d(0, 20px, 0); } 100% { opacity: 1; transform: translate3d(0, 0, 0); } }
-        .card.enabled { box-shadow: inset 4px 0 0 0 var(--accent-green); }
-        .card.disabled { box-shadow: inset 4px 0 0 0 var(--accent-red); }
+.pt-title { font-size: 15px; font-weight: 700; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; letter-spacing: 0.5px;}
+.pt-title .tag { font-size: 11px; padding: 2px 6px; border-radius: 4px; }
 
-        .card-title { font-size: 17px; font-weight: 700; margin-bottom: 6px; word-break: break-all; line-height: 1.4; display: flex; align-items: center; }
-        .card.enabled .card-title { color: var(--accent-green); }
-        .card.disabled .card-title { color: var(--accent-red); }
+.pt-dest { display: flex; align-items: center; margin-bottom: 12px; font-size: 13px; color: var(--text-main); }
+.pt-dest-label { background: rgba(255,255,255,0.08); color: var(--text-sub); padding: 4px 8px; border-radius: 6px; font-size: 11px; margin-right: 10px; font-weight: 500;}
+.pt-dest-text { font-family: "SF Mono", monospace, sans-serif; font-weight: 500;}
 
-        .card-level { font-size: 14px; color: #d0d0d5; margin-bottom: 10px; line-height: 1.4; display: flex; }
-        .card-level::before { content: "目的地"; color: var(--text-sub); font-size: 12px; background: rgba(255, 255, 255, 0.08); padding: 2px 6px; border-radius: 4px; margin-right: 8px; height: fit-content; margin-top: 1px; }
+.pt-coord-box { 
+  background: rgba(0,0,0,0.2); border-radius: 10px; padding: 10px 14px; 
+  display: inline-block; font-family: "SF Mono", monospace; font-size: 13px; 
+  color: var(--text-sub); letter-spacing: 0.5px; border: 1px solid rgba(255,255,255,0.03);
+}
+.pt-coord-box .val { font-weight: bold; }
 
-        .card-coord { font-size: 13px; font-family: monospace; color: #888; background: rgba(0, 0, 0, 0.3); padding: 8px 12px; border-radius: 8px; display: inline-block; letter-spacing: 0.5px; }
-        .card-coord span { color: #fff; font-weight: 600; }
+/* ====== 悬浮底部栏 ====== */
+.bottom-bar {
+  position: fixed; bottom: 0; left: 0; right: 0;
+  background: var(--panel-bg); 
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  display: flex; flex-direction: column; gap: 12px;
+  box-shadow: 0 -10px 30px rgba(0,0,0,0.5); z-index: 100;
+  border-top: 1px solid rgba(255,255,255,0.05);
+}
+.search-box {
+  width: 100%; padding: 12px 16px; border-radius: 12px;
+  background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.1);
+  color: var(--text-main); font-size: 14px; outline: none; transition: border-color 0.2s;
+}
+.search-box:focus { border-color: #06B6D4; }
+.search-box::placeholder { color: var(--text-sub); }
 
-        .search-bar { flex-shrink: 0; padding: 0 15px 10px 15px; display: none; }
-        .search-input-wrap { background: var(--card-bg); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: var(--border-radius); display: flex; align-items: center; padding: 0 15px; transition: border-color 0.2s; }
-        .search-input-wrap:focus-within { border-color: var(--btn-blue); }
-        .search-input-wrap input { flex: 1; background: transparent; border: none; color: white; padding: 15px 0; font-size: 15px; outline: none; }
-        .btn-clear { background: none; border: none; color: #888; font-size: 20px; padding: 10px; display: none; }
+.tab-group { display: flex; gap: 12px; }
+.tab-btn {
+  flex: 1; padding: 12px; border-radius: 12px; font-size: 15px; font-weight: 600; text-align: center;
+  background: rgba(255,255,255,0.04); color: var(--text-sub); border: 1px solid transparent; cursor: pointer;
+  transition: transform 0.15s, background-color 0.15s;
+}
+.tab-btn:active { transform: scale(0.95); }
+#tab-available.active { background: var(--green-glow); color: var(--green-main); border-color: var(--green-main); }
+#tab-disabled.active { background: var(--red-glow); color: var(--red-main); border-color: var(--red-main); }
 
-        .tabs { flex-shrink: 0; padding: 10px 15px; padding-bottom: max(15px, env(safe-area-inset-bottom)); display: none; gap: 12px; background: var(--bg-color); }
-        .tab-btn { flex: 1; padding: 14px; border: none; border-radius: var(--border-radius); font-size: 15px; font-weight: 600; background: var(--card-bg); color: #888; border: 1px solid rgba(255, 255, 255, 0.05); transition: 0.2s; transform: translate3d(0, 0, 0); }
-        .tab-btn:active { transform: scale(0.95) translate3d(0, 0, 0); }
-        .tab-btn.active-avail { background: rgba(0, 255, 170, 0.1); color: var(--accent-green); border-color: rgba(0, 255, 170, 0.2); }
-        .tab-btn.active-dis { background: rgba(255, 68, 102, 0.1); color: var(--accent-red); border-color: rgba(255, 68, 102, 0.2); }
+/* ====== 炫酷 Toast ====== */
+.toast {
+  position: fixed; top: 40%; left: 50%; transform: translate(-50%, -50%) scale(0.8);
+  background: rgba(16, 22, 37, 0.95); color: #FFF; padding: 16px 24px; border-radius: 16px; 
+  border: 1px solid #06B6D4; font-size: 14px; z-index: 9999; opacity: 0;
+  transition: transform 0.3s ease-out, opacity 0.3s ease-out; pointer-events: none;
+  text-align: center; max-width: 85vw; line-height: 1.6; word-break: break-all;
+  box-shadow: 0 10px 30px rgba(0,0,0,0.5), 0 0 15px rgba(6,182,212,0.2);
+  will-change: transform, opacity;
+}
+.toast.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 
-        .toast { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(0.8); background: rgba(40, 40, 50, 0.95); color: white; padding: 16px 32px; border-radius: 40px; font-size: 16px; font-weight: bold; opacity: 0; pointer-events: none; transition: 0.2s; z-index: 999; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); }
-        .toast.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+/* 性能极佳的 Ripple 特效 */
+.ripple {
+  position: absolute; border-radius: 50%; transform: scale(0);
+  background: rgba(255, 255, 255, 0.2); animation: rippleAnim 0.4s linear;
+  pointer-events: none; will-change: transform, opacity;
+}
+@keyframes rippleAnim { to { transform: scale(3); opacity: 0; } }
 
-        .ripple { position: absolute; border-radius: 50%; background-color: rgba(255, 255, 255, 0.15); transform: scale(0); animation: ripple-anim 0.4s ease-out; pointer-events: none; }
-        @keyframes ripple-anim { to { transform: scale(4); opacity: 0; } }
-
-        .skeleton { background: #1a1a20; border-radius: var(--border-radius); height: 110px; margin-bottom: 14px; position: relative; overflow: hidden; }
-        .skeleton::after { content: ""; position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.05), transparent); animation: shimmer 1.2s infinite; transform: translate3d(-100%, 0, 0); }
-        @keyframes shimmer { 100% { transform: translate3d(100%, 0, 0); } }
-
-        .modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.85); z-index: 1000; display: none; align-items: flex-start; justify-content: center; }
-        .modal-overlay.show { display: flex; }
-        .app-selector { background: #121212; width: 100%; height: 100%; display: flex; flex-direction: column; }
-        .app-header { background: #3f51b5; padding: max(15px, env(safe-area-inset-top)) 15px 15px 15px; display: flex; align-items: center; gap: 15px; flex-shrink: 0; }
-        .app-back-btn { background: none; border: none; color: white; font-size: 24px; cursor: pointer; padding: 0 10px; }
-        .app-title { color: white; font-size: 18px; font-weight: bold; }
-        .app-list { flex: 1; overflow-y: auto; background: #000; }
-        .app-item { display: flex; align-items: center; padding: 12px 15px; border-bottom: 1px solid #222; cursor: pointer; }
-        .app-item:active { background: #1a1a1a; }
-        .app-icon { width: 45px; height: 45px; border-radius: 8px; background: rgba(255,255,255,0.05); object-fit: cover; margin-right: 15px; }
-        .app-info { display: flex; flex-direction: column; }
-        .app-name { color: #fff; font-size: 16px; font-weight: bold; margin-bottom: 4px; }
-        .app-pkg { color: #888; font-size: 13px; }
-
-        .fallback-modal { background: #1c1c23; width: 85%; max-width: 400px; border-radius: var(--border-radius); padding: 20px; text-align: center; border: 1px solid rgba(255,255,255,0.1); margin-top: 20vh; }
-        .fallback-modal h3 { margin-bottom: 15px; font-size: 18px; color: #fff; }
-        .fallback-modal p { color: #aaa; font-size: 14px; margin-bottom: 20px; line-height: 1.5; text-align: left; }
-        .modal-btn { padding: 14px; border-radius: 10px; border: none; background: var(--card-bg); color: white; font-size: 15px; cursor: pointer; border: 1px solid rgba(255,255,255,0.05); width: 100%; margin-top: 10px; font-weight: bold; }
-        .modal-btn:active { background: #333; }
-    </style>
+#jsonFile { display: none; }
+#err-bar { position: fixed; top: 0; left: 0; right: 0; background: #E11D48; color: #fff; padding: 8px; font-size: 12px; z-index: 99999; word-break: break-all; display: none; }
+</style>
 </head>
 <body>
 
-    <div class="aurora-bg">
-        <div class="aurora-blob blob-1"></div>
-        <div class="aurora-blob blob-2"></div>
-    </div>
+<div id="err-bar"></div>
 
-    <div class="top-bar">
-        <button class="btn-import" id="importBtn">📂 导入光遇 JSON 文件</button>
-        <input type="file" id="fileInput" accept="*/*" style="display: none;">
-        
-        <button class="btn-import btn-apk" id="importApkBtn">📱 读取已安装应用</button>
-        
-        <div class="action-bar" id="actionBar">
-            <button class="btn-action" id="switchMapBtn" style="display: none;">🔄 切换地图关卡</button>
-            <button class="btn-action btn-export" id="exportJsonBtn">💾 导出 JSON</button>
-        </div>
-    </div>
+<div class="top-actions">
+  <button class="btn-large btn-primary" id="btn-read-app" onclick="readInstalledApps()" style="display:none;">📱 读取已安装应用</button>
+  <button class="btn-large btn-ghost" onclick="importJson()">📂 导入 JSON 文件</button>
+  <button class="btn-large btn-ghost" id="btn-export" onclick="exportJson()" style="display:none;">💾 导出当前解析结果</button>
+  <button class="btn-large btn-ghost" id="btn-overlay" onclick="openOverlay()" style="display:none;">🪟 开启悬浮窗</button>
+</div>
 
-    <div class="list-container" id="listContainer"></div>
+<div class="status" id="status">请选择应用或导入 JSON 开始解析。</div>
+<div class="point-list" id="point-list"></div>
 
-    <div class="search-bar" id="searchBar">
-        <div class="search-input-wrap">
-            <input type="text" id="searchInput" placeholder="搜索传送点或目的地...">
-            <button class="btn-clear" id="btnClear">×</button>
-        </div>
-    </div>
+<div class="bottom-bar">
+  <input type="text" class="search-box" id="search-input" placeholder="搜索传送点或目的地..." oninput="debouncedSearch()">
+  <div class="tab-group">
+    <button class="tab-btn active" id="tab-available" onclick="switchTab(true)">可用 (0)</button>
+    <button class="tab-btn" id="tab-disabled" onclick="switchTab(false)">禁用 (0)</button>
+  </div>
+</div>
 
-    <div class="tabs" id="tabs">
-        <button class="tab-btn active-avail" id="tabAvail">可用传送点 (0)</button>
-        <button class="tab-btn" id="tabDis">禁用传送点 (0)</button>
-    </div>
+<input type="file" id="jsonFile" accept=".json,application/json" />
+<div class="toast" id="toast"></div>
 
-    <div class="toast" id="toast">已复制到剪贴板！</div>
+<script>
+var isAppEnv = !!(window.AndroidNative && window.AndroidNative.getInstalledApps);
+if (isAppEnv) {
+  document.getElementById('btn-read-app').style.display = 'block';
+  document.getElementById('btn-overlay').style.display = 'block';
+}
 
-    <div class="modal-overlay" id="nativeAppModal">
-        <div class="app-selector">
-            <div class="app-header">
-                <button class="app-back-btn" onclick="closeNativeAppModal()">←</button>
-                <div class="app-title" id="modalTitle">选择测试程序</div>
-            </div>
-            <div class="app-list" id="appList"></div>
-        </div>
-    </div>
+var searchTimer = null;
+function debouncedSearch() {
+  if (searchTimer) clearTimeout(searchTimer);
+  searchTimer = setTimeout(function() { renderList(); }, 250);
+}
 
-    <div class="modal-overlay" id="fallbackModal" style="align-items: center;">
-        <div class="fallback-modal">
-            <h3>受限环境</h3>
-            <p>当前环境无法直接读取应用，请在 App 内打开，或点击下方按钮手动选择 APK 文件。</p>
-            <button class="modal-btn" onclick="triggerFileUpload()">📂 手动选择 APK 文件</button>
-            <button class="modal-btn" onclick="document.getElementById('fallbackModal').classList.remove('show')" style="color: #888; background: transparent;">取消</button>
-        </div>
-    </div>
+var AudioFX = (function () {
+  var ctx = null;
+  function getCtx() { if (!ctx) { try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} } return ctx; }
+  function tone(freq, dur, type, gain) {
+    var c = getCtx(); if (!c) return;
+    try {
+      var o = c.createOscillator(), g = c.createGain();
+      o.type = type || 'sine'; o.frequency.value = freq;
+      g.gain.setValueAtTime(gain || 0.08, c.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + dur);
+      o.connect(g); g.connect(c.destination); o.start(); o.stop(c.currentTime + dur);
+    } catch (e) {}
+  }
+  return {
+    tap: function () { tone(800, 0.05, 'sine', 0.05); },
+    switchTab: function () { tone(400, 0.1, 'triangle', 0.05); setTimeout(function () { tone(600, 0.1, 'triangle', 0.05); }, 50); },
+    copy: function () { tone(1200, 0.08, 'sine', 0.08); setTimeout(function () { tone(1800, 0.15, 'sine', 0.05); }, 60); },
+    success: function () { tone(800, 0.1, 'sine', 0.05); setTimeout(function () { tone(1200, 0.15, 'sine', 0.05); }, 80); }
+  };
+})();
 
-    <!-- 更新弹窗 -->
-    <div class="modal-overlay" id="updateModal" style="align-items: center;">
-        <div class="fallback-modal" style="margin-top: 0; transform: translateY(-10vh);">
-            <h3 style="color: var(--accent-green); margin-bottom: 10px;">发现新版本 🎉</h3>
-            <p id="updateLogText" style="color: #ccc; white-space: pre-wrap; font-family: inherit; font-size: 14px; text-align: left; background: rgba(0,0,0,0.3); padding: 12px; border-radius: 8px;"></p>
-            <button class="modal-btn" onclick="downloadUpdate()" style="background: var(--accent-green); color: #000; margin-top: 20px;">立即更新</button>
-            <button class="modal-btn" onclick="closeUpdateModal()" style="color: #888; background: transparent;">暂不更新</button>
-        </div>
-    </div>
+var toastTimer = null;
+function showToast(msg) {
+  var t = document.getElementById('toast');
+  if (!t) return;
+  t.innerHTML = msg; t.className = 'toast show';
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(function () { t.className = 'toast'; }, 2000);
+}
 
-    <input type="file" id="fileApkInput" accept=".apk" style="display: none;">
+// 修复重复波纹：使用统一拦截，只允许一次
+function createRipple(e, el) {
+  var circle = document.createElement("span");
+  circle.className = "ripple";
+  var rect = el.getBoundingClientRect();
+  var diameter = Math.max(rect.width, rect.height);
+  var radius = diameter / 2;
+  var clientX = e.clientX || (e.touches && e.touches[0].clientX) || 0;
+  var clientY = e.clientY || (e.touches && e.touches[0].clientY) || 0;
+  var x = clientX - rect.left - radius;
+  var y = clientY - rect.top - radius;
+  circle.style.width = circle.style.height = diameter + "px";
+  circle.style.left = x + "px";
+  circle.style.top = y + "px";
+  el.appendChild(circle);
+  setTimeout(function() { circle.remove(); }, 400);
+}
 
-    <script>
-        // 在线词典 & 更新配置
-        const GITHUB_ONLINE_DICT_URL = "https://raw.githubusercontent.com/OneStarZero/SkyPortalPreview-online_dict/refs/heads/main/online_dict.json"; 
-        const UPDATE_CHECK_URL = "https://raw.githubusercontent.com/OneStarZero/SkyPortalPreview-online_dict/refs/heads/main/update.json";
-        const CURRENT_VERSION_CODE = 10; // 当前版本号，与 build.gradle 一致
+var MAP_DICT = { "Prairie_Island": "云野·圣岛", "SunsetVillage": "霞谷·村落", "CandleSpace": "遇境" };
+function fetchCloudDict() {
+  var url = "https://raw.githubusercontent.com/OneStarZero/SkyPortal_Android/main/app/src/main/assets/dictionary.json";
+  var xhr = new XMLHttpRequest();
+  xhr.open("GET", url, true);
+  xhr.onreadystatechange = function() {
+    if (xhr.readyState === 4 && xhr.status === 200) { try { var d = JSON.parse(xhr.responseText); for (var k in d) MAP_DICT[k] = d[k]; } catch(e){} }
+  };
+  xhr.send();
+}
+fetchCloudDict();
 
-        // 极致补全的本地兜底词典
-        // 内置全量词典（200+词条极速兜底）
-const LOCAL_TRANSLATIONS = {
-    "_========== 【遇境与核心社交区】 ==========": "==================================",
-    "CandleSpace": "遇境", "CandleSpaceEnd": "遇境·终点", "Nintendo_CandleSpace": "任天堂遇境",
-    "HomeSpace": "遇境", "Home": "遇境", "SocialSpace": "社交大厅", "HomeHub": "遇境中心",
-    "Season24Void1": "第24赛季虚空", "Skyway": "云道", "TGCOffice": "TGC办公室",
-    "UndergroundOffice": "地下办公室", "VoidSharedSpace": "虚空共享空间",
-    "WorldEmpty": "空世界", "Credits": "制作人员名单",
+var showAvailable = true;
+var allPoints = { available: [], disabled: [] };
+var currentParsedData = null;
+var lastSourceName = 'skyportal';
 
-    "_========== 【晨岛】 ==========": "==================================",
-    "Dawn": "晨岛", "IsleOfDawn": "晨岛", "Isle": "晨岛", "DawnCave": "晨岛·洞穴",
-    "DayHubCave": "白日中心洞穴", "DayEnd": "晨岛·终点",
-    "Dawn_TrialsAir": "晨岛·风之试炼", "Dawn_TrialsEarth": "晨岛·地之试炼",
-    "Dawn_TrialsFire": "晨岛·火之试炼", "Dawn_TrialsWater": "晨岛·水之试炼",
-    "TrialOfWater": "晨岛·水之试炼", "TrialOfEarth": "晨岛·地之试炼",
-    "TrialOfAir": "晨岛·风之试炼", "TrialOfFire": "晨岛·火之试炼",
-    "ProphecyCave": "晨岛·预言山谷", "Isle_ButterflyCave": "晨岛·蝴蝶洞穴",
-    "Isle_WhaleRock": "晨岛·鲸鱼岩", "Isle_CloudHole": "晨岛·云洞", "Dawn_CloudTunnel": "晨岛·云洞隧道",
+function switchTab(isAvail) {
+  AudioFX.switchTab();
+  showAvailable = isAvail;
+  document.getElementById('tab-available').className = isAvail ? 'tab-btn active' : 'tab-btn';
+  document.getElementById('tab-disabled').className = !isAvail ? 'tab-btn active' : 'tab-btn';
+  renderList();
+}
 
-    "_========== 【云野】 ==========": "==================================",
-    "Prairie": "云野", "DaylightPrairie": "云野", "Prairie_ButterflyFields": "云野·蝴蝶平原",
-    "Prairie_Cave": "云野·洞穴", "Prairie_Island": "云野·圣岛", "SanctuaryIslands": "云野·圣岛",
-    "Prairie_NestAndKeeper": "云野·鸟巢与圣岛", "Prairie_Village": "云野·三塔图",
-    "Prairie_WildLifePark": "云野·野生动物园", "Prairie_Temple": "云野·神庙",
-    "Prairie_EightPlayer": "云野·八人门", "Prairie_BirdNest": "云野·鸟巢",
-    "Prairie_CloudGarden": "云野·云层花园", "Prairie_ThreeTower": "云野·三塔图",
-    "Prairie_MushroomCircle": "云野·蘑菇圈", "Prairie_GlowingCave": "云野·幽光洞穴",
-    "Prairie_CloudHarbor": "云野·云中港湾", "Prairie_Cowboy": "云野·废弃竞技场",
+function renderList() {
+  var searchKey = document.getElementById('search-input').value.toLowerCase().trim();
+  var list = showAvailable ? allPoints.available : allPoints.disabled;
+  
+  if (searchKey) {
+    list = list.filter(function(p) {
+      return p.name.toLowerCase().indexOf(searchKey) !== -1 || p.dest.toLowerCase().indexOf(searchKey) !== -1 || (p.destZh && p.destZh.toLowerCase().indexOf(searchKey) !== -1);
+    });
+  }
 
-    "_========== 【雨林】 ==========": "==================================",
-    "Rain": "雨林", "RainForest": "雨林", "HiddenForest": "雨林·隐藏图", "RainEnd": "雨林·终点",
-    "RainMid": "雨林·中段", "RainShelter": "雨林·树屋", "RainForest_Shelter": "雨林·树屋",
-    "Rain_BaseCamp": "雨林·营地", "Rain_BlueBirdTheater": "雨林·青鸟剧场", "Rain_Cave": "雨林·洞穴",
-    "RainForest_Temple": "雨林·神庙", "RainForest_SecretGarden": "雨林·秘密花园",
-    "RainForest_Jellyfish": "雨林·水母图", "RainForest_Boneyard": "雨林·埋骨之地",
-    "RainForest_Brook": "雨林·小溪", "RainForest_Sunny": "雨林·密林遗迹",
-    "RainForest_CrabCave": "雨林·螃蟹洞", "RainForest_MiniMap": "雨林·小地图",
-    "Rain_UndergroundCaverns": "雨林·地下洞穴", "Rain_TranquilCourtyard": "雨林·静谧庭院",
-    "Rain_GlowingForest": "雨林·荧光森林",
+  var container = document.getElementById('point-list');
+  container.innerHTML = '';
+  
+  if (!list.length) { container.innerHTML = '<div style="text-align:center;padding:40px;color:#9CA3AF;">未找到结果</div>'; return; }
 
-    "_========== 【霞谷】 ==========": "==================================",
-    "Sunset": "霞谷", "Valley": "霞谷", "ValleyOfTriumph": "霞谷", "SunsetVillage": "霞谷·村落",
-    "VillageOfDreams": "霞谷·圆梦村", "HermitValley": "霞谷·隐士山谷", "SunsetEnd": "霞谷·终点",
-    "SunsetEnd2": "霞谷·终点深处", "SunsetRace": "霞谷·赛道",
-    "SunsetVillage_MusicShop": "霞谷·音乐商店", "Sunset_Citadel": "霞谷·霞光城",
-    "Sunset_FlyRace": "霞谷·飞行赛道", "Sunset_Theater": "霞谷·圆梦村剧场",
-    "Sunset_YetiPark": "霞谷·隐士山谷", "SunsetColosseum": "霞谷·竞技场",
-    "Sunset_DreamVillage": "霞谷·圆梦村", "Sunset_IceRink": "霞谷·溜冰场",
-    "Sunset_HarmonyHall": "霞谷·音乐堂", "Sunset_SlidingRace": "霞谷·滑行赛道",
-    "Sunset_Maze": "霞谷·迷宫", "Sunset_ThousandBirds": "霞谷·千鸟城", "Sunset_JadePond": "霞谷·瑶池",
+  for (var i = 0; i < list.length; i++) {
+    (function (p, index) {
+      var card = document.createElement('div');
+      card.className = 'point-card ' + (p.available ? 'avail' : 'disabled');
+      card.style.animationDelay = (index * 0.01) + 's'; 
+      var statusTag = p.available ? '可用' : '禁用';
+      var destStr = p.dest + (p.destZh ? ' (' + p.destZh + ')' : '');
+      
+      card.innerHTML = 
+        '<div class="pt-title"><span class="tag">[' + statusTag + ']</span> ' + escapeHtml(p.name) + '</div>' +
+        '<div class="pt-dest"><span class="pt-dest-label">目的地</span><span class="pt-dest-text">' + escapeHtml(destStr) + '</span></div>' +
+        '<div class="pt-coord-box">X <span class="val">' + fmt(p.x) + '</span> | Z <span class="val">' + fmt(p.z) + '</span> | Y <span class="val">' + fmt(p.y) + '</span></div>';
 
-    "_========== 【暮土】 ==========": "==================================",
-    "Dusk": "暮土", "Wasteland": "暮土", "GoldenWasteland": "暮土", "DuskStart": "暮土·起点",
-    "DuskMid": "暮土·中段", "DuskEnd": "暮土·终点", "DuskEnd_Past": "暮土·终点(废弃)",
-    "DuskMid_Past": "暮土·中段(废弃)", "DuskMid_PastMarket": "暮土·中段废弃集市",
-    "Dusk_MidMarket": "暮土·中段集市", "DuskGraveyard": "暮土·四龙图",
-    "Dusk_FirstKrill": "暮土·一龙图", "DuskOasis": "暮土·绿洲",
-    "Dusk_CrabField": "暮土·螃蟹田", "Dusk_HiddenTemple": "暮土·隐藏神庙",
-    "Dusk_PearlIsland": "暮土·珍珠岛", "Dusk_PearlSea": "暮土·珍珠海",
-    "Dusk_Triangle": "暮土·三角地带", "Dusk_TriangleEnd": "暮土·三角终点",
-    "Dusk_Battlefield": "暮土·古战场", "Dusk_Shipwreck": "暮土·沉船",
-    "Dusk_ForgottenArk": "暮土·遗忘方舟", "Dusk_TreasureReef": "暮土·秘宝环礁",
-    "Dusk_BlackWaterBay": "暮土·黑水港湾", "Dusk_Ruins": "暮土·废墟",
+      bindLongPress(card, function () { copyPoint(p, destStr); });
+      
+      // 使用 PointerEvent 统一处理，彻底解决重复波纹
+      card.addEventListener('pointerdown', function(e) { 
+        if (e.pointerType === 'mouse' && e.button !== 0) return; 
+        createRipple(e, card); 
+      });
+      card.addEventListener('click', function () { AudioFX.tap(); });
+      container.appendChild(card);
+    })(list[i], i);
+  }
+}
 
-    "_========== 【禁阁】 ==========": "==================================",
-    "Night": "禁阁", "Vault": "禁阁", "VaultOfKnowledge": "禁阁", "Library": "禁阁",
-    "Night2": "禁阁(二层)", "NightArchive": "禁阁·档案馆", "NightDesert": "禁阁·星漠",
-    "NightDesert_Beach": "禁阁·星漠海滩", "NightDesert_Planets": "禁阁·星漠行星",
-    "NightEnd": "禁阁·终点", "Night_InfiniteDesert": "禁阁·无尽沙漠",
-    "Night_IPHallway": "禁阁·走廊", "Night_JarCave": "禁阁·罐子洞穴",
-    "Night_Jumble": "禁阁·杂物间", "Night_PaintedWorld": "禁阁·彩绘世界",
-    "Night_Shelter": "禁阁·庇护所", "Night_StoryBook": "禁阁·故事书",
-    "Night_ValleyForest": "禁阁·山谷森林", "Night_ValleyHouse": "禁阁·山谷房屋",
-    "Night_ValleyHouseSky": "禁阁·山谷天空", "Night_Workshop": "禁阁·工作室",
-    "Night_Oasis": "禁阁·绿洲", "Night_CrescentOasis": "禁阁·新月绿洲",
-    "Night_Library": "禁阁·图书馆", "Night_Basement": "禁阁·地下室",
-    "Night_Temple": "禁阁·神庙", "Night_Refuge": "禁阁·庇护所",
-    "Night_FirstFloor": "禁阁·一楼", "Night_SecondFloor": "禁阁·二楼",
-    "Night_ThirdFloor": "禁阁·三楼", "Night_FourthFloor": "禁阁·四楼",
-    "Night_FifthFloor": "禁阁·五楼", "Night_SixthFloor": "禁阁·顶楼",
-    "Night_Summit": "禁阁·顶峰",
+function bindLongPress(el, callback) {
+  var timer = null, startX = 0, startY = 0, moved = false;
+  el.addEventListener('pointerdown', function(e) {
+    moved = false; startX = e.clientX; startY = e.clientY;
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(function () { if (!moved) { callback(); timer = null; } }, 600); 
+  });
+  el.addEventListener('pointermove', function(e) {
+    if (!timer) return;
+    if (Math.abs(e.clientX - startX) > 10 || Math.abs(e.clientY - startY) > 10) { moved = true; clearTimeout(timer); timer = null; }
+  });
+  el.addEventListener('pointerup', function() { if (timer) { clearTimeout(timer); timer = null; } });
+  el.addEventListener('pointercancel', function() { if (timer) { clearTimeout(timer); timer = null; } });
+  el.addEventListener('contextmenu', function (e) { e.preventDefault(); if (!moved) callback(); });
+}
 
-    "_========== 【云巢 / 主街】 ==========": "==================================",
-    "MainStreet": "云巢", "AviaryVillage": "云巢", "MainStreet_Apartment": "云巢·公寓",
-    "MainStreet_Cafe": "云巢·咖啡厅", "MainStreet_Cafe_Wonderland": "云巢·仙境咖啡厅",
-    "MainStreet_ConcertHall": "云巢·音乐堂", "MainStreet_FunArmada": "云巢·游乐场",
-    "MainStreet_ShopOutfits": "云巢·服装店", "MainStreet_ShopProps": "云巢·道具店",
-    "MainStreet_ShopSpells": "云巢·魔法商店", "MainStreet_Soundbath": "云巢·声音浴",
-    "MainStreet_StorySpace": "云巢·故事空间", "MainStreetFlyingIntro": "云巢·飞行引导",
-    "Aviary_ShopProps": "云巢·道具店", "Aviary_Cafe": "云巢·咖啡厅",
-    "Aviary_Workshop": "云巢·工作室", "Aviary_ConcertHall": "云巢·音乐堂",
-    "Aviary_Apartment": "云巢·公寓", "Aviary_Courtyard": "云巢·庭院",
-    "Aviary_Plaza": "云巢·广场", "Aviary_StorySpace": "云巢·故事空间",
-    "Aviary_ShopOutfits": "云巢·服装店", "Aviary_ShopSpells": "云巢·魔法商店",
+function copyPoint(p, destStr) {
+  var text = p.name + ' | 目的地：' + destStr + ' | 坐标：X ' + fmt(p.x) + ', Z ' + fmt(p.z) + ', Y ' + fmt(p.y);
+  Native.copy(text); Native.vibrate(50); AudioFX.copy(); showToast('✨ 复制成功：<br>' + text);
+}
 
-    "_========== 【云巢竞速小游戏】 ==========": "==================================",
-    "Night_GO_City": "云巢·竞速城市", "Night_GO_Farm": "云巢·竞速农场",
-    "Night_GO_Field": "云巢·竞速田野", "Night_GO_Gallery": "云巢·竞速画廊",
-    "Night_GO_Island": "云巢·竞速岛屿", "Night_GO_Town": "云巢·竞速小镇",
-    "Night_GO_Tree": "云巢·竞速树木", "Nest_Night_GO_Town": "云巢·竞速家园",
+function handleParsedJson(data) {
+  currentParsedData = data;
+  var extractedPoints = [];
+  (function walk(obj, parentKey) {
+    if (!obj || typeof obj !== 'object') return;
+    if (obj.LevelLink && typeof obj.LevelLink === 'object') { extractedPoints.push({ nodeKey: parentKey, linkData: obj.LevelLink }); return; }
+    for (var key in obj) { if (obj.hasOwnProperty(key)) walk(obj[key], key); }
+  })(data, null);
 
-    "_========== 【伊甸 / 暴风眼 / 重生之路】 ==========": "==================================",
-    "Eden": "伊甸", "EyeOfEden": "暴风眼", "Storm": "暴风眼", "StormStart": "暴风眼·起点",
-    "StormEnd": "暴风眼·终点", "StormEvent_VoidSpace": "暴风眼·虚空空间",
-    "Eden_Hallway": "伊甸·走廊", "Eden_PointOfNoReturn": "伊甸·不归点",
-    "Eden_Ascent": "伊甸·重生之路", "Eden_Orbit": "伊甸·光",
-    "Eden_Eye": "伊甸之眼", "Eden_Storm": "暴风眼",
-    "OrbitEnd": "伊甸之眼(终点)", "OrbitMid": "重生之路·中段",
+  var avail = [], dis = [];
+  for (var i = 0; i < extractedPoints.length; i++) {
+    var p = extractedPoints[i].linkData;
+    var x = 0, y = 0, z = 0;
+    if (Array.isArray(p.transform) && p.transform.length >= 4) {
+      var row = p.transform[3];
+      if (Array.isArray(row) && row.length >= 3) { x = toNum(row[0]); y = toNum(row[1]); z = toNum(row[2]); }
+    }
+    var isAvailable = p.enabled !== false;
+    var name = (p.linkName && typeof p.linkName === 'string' && p.linkName !== 'classes') ? p.linkName : extractedPoints[i].nodeKey;
+    var dest = (p.levelName && typeof p.levelName === 'string') ? p.levelName : '未知';
+    var destZh = MAP_DICT[dest] || '';
+    if (x === 0 && y === 0 && z === 0 && (name === 'classes' || !p.linkName)) continue; 
 
-    "_========== 【全季节地图】 ==========": "==================================",
-    "SeasonOfGratitude_Map": "感恩季·地图", "SeasonOfLightseekers_Map": "追光季·地图",
-    "SeasonOfBelonging_Map": "归属季·地图", "SeasonOfRhythm_Map": "音韵季·地图",
-    "SeasonOfEnchantment_Map": "魔法季·遗忘方舟", "SeasonOfSanctuary_Map": "圣岛季·圣域群岛",
-    "SeasonOfProphecy_Map": "预言季·预言山谷", "SeasonOfDreams_Map": "梦想季·圆梦村",
-    "SeasonOfAssembly_Map": "集结季·大树屋", "SeasonOfTheLittlePrince_Map": "小王子季·星光沙漠",
-    "SeasonOfFlight_Map": "风行季·风行网道", "SeasonOfAbyss_Map": "潜海季·藏宝岛礁",
-    "SeasonOfPerformance_Map": "表演季·圆梦村剧场", "SeasonOfShattering_Map": "破晓季·远古回忆",
-    "SeasonOfAURORA_Map": "欧若拉季·极光音乐会", "SeasonOfRemembrance_Map": "追忆季·缅怀之地",
-    "SeasonOfPassage_Map": "夜行季·夜间探索区", "SeasonOfMoments_Map": "拾光季·云野峻岭",
-    "SeasonOfRevival_Map": "归巢季·归巢之地", "SeasonOfTheNineColoredDeer_Map": "九色鹿季·九色鹿秘境",
-    "SeasonOfNesting_Map": "筑巢季·筑巢小屋", "SeasonOfDuets_Map": "双重奏季·双人舞台",
-    "SeasonOfMoomin_Map": "姆明季·姆明谷", "SeasonOfRadiance_Map": "彩染季·彩染工坊",
-    "SeasonOfMigration_Map": "迁徙季·迁徙之路", "SeasonOfCarnival_Map": "狂欢季·狂欢船队",
-    "SeasonOfTheBlueBird_Map": "青鸟季·青鸟剧场", "SeasonOfTheTwoEmbers_Map": "双星季·双星之地",
-    "SeasonOfLightmending_Map": "织光季·织光之所", "SeasonOfPearl_Map": "珍珠季·珍珠村",
+    var pointObj = { name: name || '未知节点', dest: dest, destZh: destZh, available: isAvailable, x: x, y: y, z: z };
+    if (isAvailable) avail.push(pointObj); else dis.push(pointObj);
+  }
+  allPoints.available = avail; allPoints.disabled = dis;
+  document.getElementById('tab-available').textContent = '可用 (' + avail.length + ')';
+  document.getElementById('tab-disabled').textContent = '禁用 (' + dis.length + ')';
+  renderList(); document.getElementById('btn-export').style.display = 'block';
+  document.getElementById('status').textContent = '解析成功！'; AudioFX.success();
+}
 
-    "_========== 【全季节名称】 ==========": "==================================",
-    "SeasonOfGratitude": "感恩季", "SeasonOfLightseekers": "追光季", "SeasonOfBelonging": "归属季",
-    "SeasonOfRhythm": "音韵季", "SeasonOfEnchantment": "魔法季", "SeasonOfSanctuary": "圣岛季",
-    "SeasonOfProphecy": "预言季", "SeasonOfDreams": "梦想季", "SeasonOfAssembly": "集结季",
-    "SeasonOfTheLittlePrince": "小王子季", "SeasonOfFlight": "风行季", "SeasonOfAbyss": "潜海季",
-    "SeasonOfPerformance": "表演季", "SeasonOfShattering": "破晓季", "SeasonOfAURORA": "欧若拉季",
-    "SeasonOfRemembrance": "追忆季", "SeasonOfPassage": "夜行季", "SeasonOfMoments": "拾光季",
-    "SeasonOfRevival": "归巢季", "SeasonOfTheNineColoredDeer": "九色鹿季", "SeasonOfNesting": "筑巢季",
-    "SeasonOfDuets": "双重奏季", "SeasonOfMoomin": "姆明季", "SeasonOfRadiance": "彩染季",
-    "SeasonOfMigration": "迁徙季", "SeasonOfCarnival": "狂欢季", "SeasonOfTheBlueBird": "青鸟季",
-    "SeasonOfTheTwoEmbers": "双星季", "SeasonOfLightmending": "织光季", "SeasonOfPearl": "珍珠季",
-
-    "_========== 【节日活动地图】 ==========": "==================================",
-    "Event_Cinema": "活动·剧场", "Event_DaysOfMischief": "活动·恶作剧之日",
-    "Event_DaysOfMischief_Escape": "活动·恶作剧逃脱", "Event_DaysOfMoonlight_HugeMoon": "活动·月光日(巨月)",
-    "Event_HidenSeek_SnowVillage": "活动·捉迷藏雪村", "Event_Personality": "活动·性格测试",
-    "Event_WerewolfGame": "活动·狼人杀", "Event_Arr_ExhaleInhale": "欧若拉·呼吸",
-    "Event_Arr_EyesOfAChild": "欧若拉·孩童之眼", "Event_Arr_Runaway": "欧若拉·逃跑",
-    "Event_Arr_SoftInside": "欧若拉·柔软内心", "Event_Arr_TheSeed": "欧若拉·种子",
-    "Event_Arr_Warrior": "欧若拉·战士", "Event_DaysOfLove": "活动·爱之日",
-    "Event_DaysOfBloom": "活动·花之日", "Event_DaysOfNature": "活动·自然日",
-    "Event_DaysOfColor": "活动·色彩日", "Event_DaysOfFortune": "活动·幸运日",
-    "Event_DaysOfMusic": "活动·音乐节", "Event_DaysOfRainbow": "活动·彩虹日",
-    "Event_DaysOfSummer": "活动·夏日节", "Event_DaysOfSunlight": "活动·阳光日",
-    "Event_DaysOfTreasure": "活动·宝藏日", "Event_DaysOfStyle": "活动·时尚日",
-    "Event_DaysOfFeast": "活动·宴会日", "Event_DaysOfGiving": "活动·感恩日",
-    "Event_SkyAnniversary": "活动·周年庆", "Event_Tournament": "活动·锦标赛",
-    "Event_Carnival_Ship": "活动·狂欢船队", "Event_Carnival_Parade": "活动·狂欢游行",
-    "Event_Carnival_Market": "活动·狂欢集市", "Event_Anniversary_Office": "活动·周年庆办公室",
-    "Event_Anniversary_Stage": "活动·周年庆舞台", "Event_Christmas": "活动·圣诞节",
-    "Event_Halloween": "活动·万圣节", "Event_LunarNewYear": "活动·春节",
-
-    "_========== 【测试节点与开发者废案】 ==========": "==================================",
-    "AR_Bedroom": "AR·卧室", "AR_TestLevel": "AR·测试关卡", "AR_WheatField": "AR·麦田",
-    "ToolComment": "开发者测试节点", "TestLevel": "测试关卡"
+var Native = {
+  copy: function(text) { if (isAppEnv) window.AndroidNative.copyText(text); else { var ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta); } },
+  vibrate: function(ms) { if (isAppEnv) window.AndroidNative.vibrate(ms); else if (navigator.vibrate) navigator.vibrate(ms); },
+  exportJson: function(fileName, json) { if (isAppEnv) window.AndroidNative.exportJson(fileName, json); else { var blob = new Blob([json], { type: 'application/json' }); var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fileName; a.click(); } }
 };
 
-        let ONLINE_TRANSLATIONS = {}; 
-        let IS_ONLINE_MODE = false;   
-        let SORTED_KEYS = [];         
+function importJson() { AudioFX.tap(); var f = document.getElementById('jsonFile'); f.value = ''; f.click(); }
+document.getElementById('jsonFile').addEventListener('change', function (e) {
+  var file = e.target.files && e.target.files[0]; if (!file) return;
+  lastSourceName = String(file.name).replace(/\.json$/i, '') || 'skyportal';
+  var reader = new FileReader();
+  reader.onload = function () { try { handleParsedJson(JSON.parse(reader.result)); showToast('导入成功'); } catch (err) { showToast('JSON 格式错误'); } };
+  reader.readAsText(file, 'utf-8');
+});
 
-        function updateSortedKeys() {
-            let combined = Object.assign({}, LOCAL_TRANSLATIONS, ONLINE_TRANSLATIONS);
-            SORTED_KEYS = Object.keys(combined).sort((a, b) => b.length - a.length);
-        }
-        updateSortedKeys();
+function exportJson() {
+  AudioFX.tap(); if (!currentParsedData) { showToast('暂无数据'); return; }
+  var json = JSON.stringify(currentParsedData, null, 2); var d = new Date();
+  var stamp = d.getFullYear() + pad2(d.getMonth()+1) + pad2(d.getDate()) + '_' + pad2(d.getHours()) + pad2(d.getMinutes());
+  Native.exportJson(lastSourceName + '_' + stamp + '.json', json);
+}
+function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+function readInstalledApps() { if (isAppEnv) window.AndroidNative.getInstalledApps(); }
+function openOverlay() { if (isAppEnv) window.AndroidNative.openOverlay(); }
+window.showNativeApps = function(apps) { AudioFX.success(); if (isAppEnv) { var p=""; for (var i=0; i<apps.length; i++) { if (apps[i].appName.toLowerCase().indexOf('光遇')!==-1 || apps[i].packageName.indexOf('netease.sky')!==-1) { p=apps[i].packageName; break; } } if(p){ showToast("找到光遇"); window.AndroidNative.getApkLevels(p); } else showToast("未找到"); } };
+window.showApkLevels = function(levels) { if (!levels||!levels.length) { showToast("未找到地图"); return; } var f=levels[0]; lastSourceName=f.levelName; showToast("解析:"+f.levelName); if(isAppEnv) window.AndroidNative.extractLevelData(f.apkPath, f.entryName, f.levelName); };
+window.loadLevelData = function(base64Data, levelName) {}
 
-        // 词典处理逻辑
-        function fetchOnlineDict() {
-            if (window.AndroidNative && window.AndroidNative.getLocalDict) {
-                let localStr = window.AndroidNative.getLocalDict();
-                if (localStr && localStr.trim() !== "") {
-                    try {
-                        ONLINE_TRANSLATIONS = JSON.parse(localStr);
-                        IS_ONLINE_MODE = true;
-                        updateSortedKeys();
-                    } catch (e) {}
-                }
-            }
-
-            if (!navigator.onLine) return;
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 8000);
-
-            fetch(GITHUB_ONLINE_DICT_URL + "?t=" + Date.now(), { signal: controller.signal })
-                .then(res => { if(!res.ok) throw new Error("HTTP " + res.status); return res.text(); })
-                .then(text => {
-                    const data = JSON.parse(text);
-                    if (!IS_ONLINE_MODE || JSON.stringify(data) !== JSON.stringify(ONLINE_TRANSLATIONS)) {
-                        ONLINE_TRANSLATIONS = data;
-                        IS_ONLINE_MODE = true;
-                        updateSortedKeys();
-                        if (window.AndroidNative && window.AndroidNative.saveDictLocally) {
-                            window.AndroidNative.saveDictLocally(text);
-                        }
-                    }
-                })
-                .catch(err => console.log("在线词典更新失败", err))
-                .finally(() => clearTimeout(timeoutId));
-        }
-        fetchOnlineDict();
-        window.addEventListener('online', fetchOnlineDict);
-
-        // 更新检查逻辑
-        let pendingDownloadUrl = "";
-        function checkForUpdate() {
-            if (!navigator.onLine) return;
-            fetch(UPDATE_CHECK_URL + "?t=" + Date.now())
-                .then(res => res.json())
-                .then(data => {
-                    if (data.versionCode > CURRENT_VERSION_CODE) {
-                        pendingDownloadUrl = data.downloadUrl;
-                        document.getElementById("updateLogText").innerText = `版本：${data.versionName}\n\n更新内容：\n${data.updateLog}`;
-                        document.getElementById("updateModal").classList.add("show");
-                    }
-                })
-                .catch(err => console.log("检查更新失败：", err));
-        }
-        setTimeout(checkForUpdate, 1500);
-
-        function downloadUpdate() {
-            playSound('tab');
-            if (window.AndroidNative && window.AndroidNative.openBrowser) {
-                window.AndroidNative.openBrowser(pendingDownloadUrl);
-            } else {
-                window.open(pendingDownloadUrl, "_blank");
-            }
-            closeUpdateModal();
-        }
-
-        function closeUpdateModal() {
-            playSound('tap');
-            document.getElementById("updateModal").classList.remove("show");
-        }
-
-        // 翻译引擎
-        function translateLevel(rawName) {
-            if (!rawName) return "未知";
-            let activeDict = IS_ONLINE_MODE ? Object.assign({}, LOCAL_TRANSLATIONS, ONLINE_TRANSLATIONS) : LOCAL_TRANSLATIONS;
-            if (activeDict[rawName]) return `${rawName} (${activeDict[rawName]})`;
-            let cleanName = rawName.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
-            for (let key of SORTED_KEYS) {
-                let cleanKey = key.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
-                if (cleanKey && cleanName.includes(cleanKey)) return `${rawName} (${activeDict[key]})`;
-            }
-            return rawName;
-        }
-
-        // 音频
-        const AudioContext = window.AudioContext || window.webkitAudioContext;
-        let audioCtx; let lastPlayTime = 0;
-        function initAudio() { if (!audioCtx) audioCtx = new AudioContext(); if (audioCtx.state === 'suspended') audioCtx.resume(); }
-        function playSound(type) {
-            if (!audioCtx) return;
-            const now = Date.now(); if (now - lastPlayTime < 120) return; lastPlayTime = now;
-            const osc = audioCtx.createOscillator(); const gain = audioCtx.createGain();
-            osc.connect(gain); gain.connect(audioCtx.destination); const t = audioCtx.currentTime;
-            switch(type) {
-                case 'tap': osc.type='sine'; osc.frequency.setValueAtTime(400,t); osc.frequency.exponentialRampToValueAtTime(600,t+0.05); gain.gain.setValueAtTime(0.15,t); gain.gain.exponentialRampToValueAtTime(0.01,t+0.1); osc.start(t); osc.stop(t+0.1); break;
-                case 'tab': osc.type='triangle'; osc.frequency.setValueAtTime(300,t); osc.frequency.exponentialRampToValueAtTime(800,t+0.1); gain.gain.setValueAtTime(0.2,t); gain.gain.exponentialRampToValueAtTime(0.01,t+0.15); osc.start(t); osc.stop(t+0.15); break;
-                case 'success': osc.type='sine'; osc.frequency.setValueAtTime(800,t); osc.frequency.setValueAtTime(1200,t+0.1); gain.gain.setValueAtTime(0.2,t); gain.gain.exponentialRampToValueAtTime(0.01,t+0.3); osc.start(t); osc.stop(t+0.3); break;
-            }
-        }
-
-        // 1:1 JS 移植引擎
-        class SkyBinaryParser {
-            constructor(buffer) {
-                this.buffer = buffer;
-                this.view = new DataView(buffer);
-                this.offset = 0;
-                this.textDecoder = new TextDecoder('utf-8');
-            }
-            readUint8() { const v = this.view.getUint8(this.offset); this.offset += 1; return v; }
-            readUint16() { const v = this.view.getUint16(this.offset, true); this.offset += 2; return v; }
-            readUint32() { const v = this.view.getUint32(this.offset, true); this.offset += 4; return v; }
-            readFloat32() { const v = this.view.getFloat32(this.offset, true); this.offset += 4; return v; }
-            readFloat64() { const v = this.view.getFloat64(this.offset, true); this.offset += 8; return v; }
-            seek(bytes) { this.offset += bytes; }
-            readString() {
-                let start = this.offset;
-                while (this.offset < this.buffer.byteLength && this.view.getUint8(this.offset) !== 0) this.offset++;
-                const str = this.textDecoder.decode(new Uint8Array(this.buffer, start, this.offset - start));
-                this.offset++; return str;
-            }
-            should_read_uint32_as_integer(name) { return name === 'bstGuid' || name.includes('BstGuid'); }
-            parse() {
-                this.offset = 4; 
-                const header = {
-                    version: this.readUint32(), class_length: this.readUint32(), property_count: this.readUint32(),
-                    bst_node_count: this.readUint32(), object_ptr_count: this.readUint32(), class_offset: this.readUint32(),
-                    property_offset: this.readUint32(), property_name_offset: this.readUint32(), bst_node_offset: this.readUint32(),
-                    file_size: this.readUint32()
-                };
-                let classes = [];
-                this.offset = header.class_offset;
-                for (let i = 0; i < header.class_length; i++) {
-                    classes.push({ class_property_name_offset: this.readUint32(), class_property_starting_index: this.readUint32(), class_property_count: this.readUint32(), class_name: '' });
-                }
-                let allProperties = [];
-                for (let i = 0; i < classes.length; i++) {
-                    let cls = classes[i]; let props = [];
-                    this.offset = header.property_offset + (cls.class_property_starting_index * 16);
-                    for (let j = 0; j < cls.class_property_count; j++) {
-                        props.push({ property_type: this.readUint32(), property_name_offset: this.readUint32(), object_byte_size: this.readUint32(), array_index: this.readUint32(), property_name: '' });
-                    }
-                    for (let p of props) { this.offset = header.property_name_offset + p.property_name_offset; p.property_name = this.readString(); }
-                    allProperties.push(props);
-                    this.offset = header.property_name_offset + cls.class_property_name_offset;
-                    cls.class_name = this.readString();
-                }
-                this.offset = header.bst_node_offset;
-                let jsonData = { version: header.version, MemorySize: header.object_ptr_count.toString(), classes: {}, BSTNodes: {} };
-                for (let i = 0; i < classes.length; i++) {
-                    let cls = classes[i];
-                    if (allProperties[i].length === 0) jsonData.classes[cls.class_name] = null;
-                    else {
-                        jsonData.classes[cls.class_name] = {};
-                        for (let p of allProperties[i]) jsonData.classes[cls.class_name][p.property_name] = { propertyType: p.property_type, objectByteSize: p.object_byte_size, arrayIndex: p.array_index };
-                    }
-                }
-                for (let i = 0; i < header.bst_node_count; i++) {
-                    let index = this.readUint32(); let bstName = this.readString();
-                    jsonData.BSTNodes[bstName] = {};
-                    this.readClass(jsonData.BSTNodes[bstName], index, allProperties, classes, true);
-                }
-                const bstNodeNames = Object.keys(jsonData.BSTNodes);
-                for (let nodeName in jsonData.BSTNodes) {
-                    let bstData = jsonData.BSTNodes[nodeName];
-                    for (let className in bstData) {
-                        let classMeta = jsonData.classes[className]; let classData = bstData[className];
-                        if (classMeta && classData) this.resolveClumpRefs(classData, jsonData.classes, classMeta, classes, bstNodeNames);
-                    }
-                }
-                return jsonData;
-            }
-            readClass(targetJson, index, allProperties, classes, wrapClassName = true) {
-                if (index >= allProperties.length) return;
-                let classJson = targetJson;
-                if (wrapClassName) {
-                    let className = classes[index].class_name;
-                    if (!classJson[className]) classJson[className] = {};
-                    classJson = classJson[className];
-                }
-                for (let prop of allProperties[index]) {
-                    if (prop.property_type === 0) {
-                        if (prop.object_byte_size === 1) {
-                            let val = this.readUint8();
-                            classJson[prop.property_name] = (val <= 1) ? (val === 1) : `[Unknown]${val.toString(16).toUpperCase().padStart(2, '0')}`;
-                        } else if (prop.object_byte_size === 2) {
-                            classJson[prop.property_name] = this.readUint16().toString();
-                        } else if (prop.object_byte_size === 4) {
-                            let raw = this.view.getUint32(this.offset, true); this.offset += 4;
-                            if (this.should_read_uint32_as_integer(prop.property_name)) {
-                                classJson[prop.property_name] = raw.toString();
-                            } else {
-                                let fval = this.view.getFloat32(this.offset - 4, true);
-                                let s = fval.toFixed(6);
-                                classJson[prop.property_name] = (s === "0.000000" || s === "-0.000000") ? raw.toString() : s;
-                            }
-                        } else if (prop.object_byte_size === 8) {
-                            classJson[prop.property_name] = this.readFloat64().toString();
-                        } else if (prop.object_byte_size === 10) {
-                            let raw = new Uint8Array(this.buffer, this.offset, 10); this.offset += 10;
-                            classJson[prop.property_name] = Array.from(raw).map(b => b.toString(16).padStart(2, '0')).join('');
-                        } else if (prop.object_byte_size === 16) {
-                            classJson[prop.property_name] = [this.readFloat32(), this.readFloat32(), this.readFloat32(), this.readFloat32()].map(v => v.toString());
-                        } else if (prop.object_byte_size === 64) {
-                            let t = [];
-                            for (let r = 0; r < 4; r++) {
-                                let row = [];
-                                for (let c = 0; c < 4; c++) row.push(this.readFloat32().toString());
-                                t.push(row);
-                            }
-                            classJson[prop.property_name] = t;
-                        } else {
-                            classJson[`[Unknown Property]${prop.property_name}`] = `[Size (Bytes)]${prop.object_byte_size}`;
-                            this.seek(prop.object_byte_size);
-                        }
-                    } else if (prop.property_type === 1) {
-                        classJson[prop.property_name] = this.readString();
-                    } else if (prop.property_type === 2) {
-                        let raw = this.view.getUint32(this.offset, true); this.offset += 4;
-                        let fval = this.view.getFloat32(this.offset - 4, true);
-                        let s = fval.toFixed(6);
-                        classJson[`[CLUMP]${prop.property_name}`] = (s !== "-nan") ? raw.toString() : s;
-                    } else if (prop.property_type === 3) {
-                        let custom_size = this.readUint32();
-                        if (prop.array_index !== 0xFFFFFFFF) {
-                            let arr = [];
-                            for (let i = 0; i < custom_size; i++) {
-                                let elem = {};
-                                this.readClass(elem, prop.array_index, allProperties, classes, false);
-                                arr.push(elem);
-                            }
-                            classJson[prop.property_name] = arr;
-                        } else {
-                            classJson[prop.property_name] = { "Num": custom_size.toString(), "[CLUMP]data": [] };
-                            for (let i = 0; i < custom_size; i++) {
-                                let raw = this.view.getUint32(this.offset, true); this.offset += 4;
-                                let fval = this.view.getFloat32(this.offset - 4, true);
-                                let s = fval.toFixed(6);
-                                classJson[prop.property_name]["[CLUMP]data"].push((s !== "-nan") ? raw.toString() : s);
-                            }
-                        }
-                    } else {
-                        classJson[`[UNKNOWN]${prop.property_name}`] = `[Size (Bytes)] ${prop.object_byte_size}`;
-                        this.seek(prop.object_byte_size > 0 ? prop.object_byte_size : 4);
-                    }
-                }
-            }
-            resolveClumpRefs(classData, allClassesMeta, classMeta, classes, bstNodeNames) {
-                for (let propName in classMeta) {
-                    let meta = classMeta[propName];
-                    let propType = meta.propertyType;
-                    let arrIdx = meta.arrayIndex;
-                    if (propType === 2) {
-                        let clumpKey = `[CLUMP]${propName}`;
-                        if (classData[clumpKey] && typeof classData[clumpKey] === 'string') {
-                            classData[clumpKey] = this.resolveClumpString(classData[clumpKey], bstNodeNames);
-                        }
-                    } else if (propType === 3) {
-                        if (!classData[propName]) continue;
-                        if (arrIdx === 0xFFFFFFFF) {
-                            if (classData[propName]["[CLUMP]data"]) {
-                                classData[propName]["[CLUMP]data"] = classData[propName]["[CLUMP]data"].map(v => this.resolveClumpString(v, bstNodeNames));
-                            }
-                        } else if (Array.isArray(classData[propName]) && arrIdx < classes.length) {
-                            let nestedClassName = classes[arrIdx].class_name;
-                            let nestedMeta = allClassesMeta[nestedClassName];
-                            if (!nestedMeta) continue;
-                            for (let elem of classData[propName]) {
-                                if (elem && typeof elem === 'object') {
-                                    this.resolveClumpRefs(elem, allClassesMeta, nestedMeta, classes, bstNodeNames);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            resolveClumpString(value, bstNodeNames) {
-                if (value === "-nan" || value === "nan") return "-nan";
-                let idx = parseInt(value, 10);
-                if (!isNaN(idx) && idx >= 0 && idx < bstNodeNames.length) return bstNodeNames[idx];
-                return value;
-            }
-        }
-
-        let parsedData = { enabled: [], disabled: [] };
-        let currentTab = 'enabled';
-        let currentJsonData = null; 
-        let currentLevelName = "";
-        let currentApkPath = ""; 
-
-        const importBtn = document.getElementById('importBtn');
-        const fileInput = document.getElementById('fileInput');
-        const listContainer = document.getElementById('listContainer');
-        const searchBar = document.getElementById('searchBar');
-        const searchInput = document.getElementById('searchInput');
-        const btnClear = document.getElementById('btnClear');
-        const tabs = document.getElementById('tabs');
-        const tabAvail = document.getElementById('tabAvail');
-        const tabDis = document.getElementById('tabDis');
-        const toast = document.getElementById('toast');
-        const actionBar = document.getElementById('actionBar');
-
-        const importApkBtn = document.getElementById('importApkBtn');
-        const switchMapBtn = document.getElementById('switchMapBtn'); 
-        const exportJsonBtn = document.getElementById('exportJsonBtn');
-        const nativeAppModal = document.getElementById('nativeAppModal');
-        const appListContainer = document.getElementById('appList');
-        const fallbackModal = document.getElementById('fallbackModal');
-        const modalTitle = document.getElementById('modalTitle');
-
-        document.body.addEventListener('touchstart', initAudio, { once: true, passive: true });
-        document.body.addEventListener('mousedown', initAudio, { once: true });
-
-        importBtn.addEventListener('click', () => { 
-            if (importBtn.innerText.includes("正在解析")) return;
-            playSound('tap'); fileInput.value = ''; fileInput.click(); 
-        });
-        
-        fileInput.addEventListener('change', (e) => {
-            const file = e.target.files[0];
-            if (!file) return;
-            listContainer.innerHTML = `<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>`;
-            importBtn.innerText = "⏳ 正在解析...";
-            const reader = new FileReader();
-            reader.onload = (event) => { 
-                try { 
-                    const json = JSON.parse(event.target.result);
-                    currentApkPath = null; 
-                    switchMapBtn.style.display = "none"; 
-                    actionBar.style.display = "flex"; 
-                    currentJsonData = json;
-                    currentLevelName = file.name.replace('.json','');
-                    processData(json);
-                    playSound('success'); 
-                    importBtn.innerText = "📂 导入光遇 JSON 文件"; 
-                } 
-                catch (err) { alert("解析失败！"); importBtn.innerText = "📂 导入光遇 JSON 文件"; listContainer.innerHTML = ""; }
-            };
-            reader.readAsText(file);
-        });
-
-        importApkBtn.addEventListener('click', () => {
-            playSound('tap');
-            if (window.AndroidNative && window.AndroidNative.getInstalledApps) {
-                nativeAppModal.classList.add('show');
-                modalTitle.innerText = "加载中...";
-                appListContainer.innerHTML = `<div style="text-align:center; padding: 20px; color:#888;">正在获取应用列表...</div>`;
-                window.AndroidNative.getInstalledApps();
-            } else {
-                fallbackModal.classList.add('show');
-            }
-        });
-
-        function closeNativeAppModal() { nativeAppModal.classList.remove('show'); }
-        function triggerFileUpload() { fallbackModal.classList.remove('show'); fileInput.value = ''; fileInput.click(); }
-
-        window.showNativeApps = function(apps) {
-            if (!apps || apps.length === 0) return alert("未获取到应用");
-            modalTitle.innerText = "选择应用";
-            appListContainer.innerHTML = "";
-            const fragment = document.createDocumentFragment();
-            
-            apps.forEach((app, index) => {
-                let item = document.createElement('div');
-                item.className = 'app-item';
-                let iconId = "icon_" + index;
-                item.innerHTML = `
-                    <img class="app-icon" id="${iconId}" src="" alt="">
-                    <div class="app-info">
-                        <div class="app-name">${app.appName}</div>
-                        <div class="app-pkg">${app.packageName}</div>
-                    </div>
-                `;
-                item.addEventListener('click', () => {
-                    playSound('tap'); closeNativeAppModal();
-                    currentApkPath = app.packageName;
-                    modalTitle.innerText = "读取地图中...";
-                    appListContainer.innerHTML = `<div style="text-align:center; padding: 20px; color:#00ffaa;">正在扫描 APK (含分包) 地图...</div>`;
-                    nativeAppModal.classList.add('show');
-                    window.AndroidNative.getApkLevels(currentApkPath);
-                });
-                fragment.appendChild(item);
-                setTimeout(() => { window.AndroidNative.getAppIcon(app.packageName, iconId); }, index * 20);
-            });
-            appListContainer.appendChild(fragment);
-        };
-
-        window.receiveAppIcon = function(iconId, base64Data) {
-            const img = document.getElementById(iconId);
-            if (img) img.src = base64Data;
-        };
-
-        window.showApkLevels = function(levels) {
-            if (!levels || levels.length === 0) {
-                appListContainer.innerHTML = `<div style="text-align:center; padding: 20px; color:#ff4466;">该应用内未找到任何地图文件 (Objects.level.bin)</div>`;
-                return;
-            }
-            modalTitle.innerText = "选择要解析的地图";
-            appListContainer.innerHTML = "";
-            levels.sort((a, b) => a.levelName.localeCompare(b.levelName));
-            const fragment = document.createDocumentFragment();
-            levels.forEach(level => {
-                let item = document.createElement('div');
-                item.className = 'app-item';
-                item.innerHTML = `<div class="app-name" style="color:#00ffaa;">${translateLevel(level.levelName)}</div>`;
-                item.addEventListener('click', () => {
-                    playSound('tap'); closeNativeAppModal();
-                    listContainer.innerHTML = `<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>`;
-                    window.AndroidNative.extractLevelData(level.apkPath, level.entryName, level.levelName);
-                });
-                fragment.appendChild(item);
-            });
-            appListContainer.appendChild(fragment);
-        };
-
-        window.loadLevelData = function(base64Data, levelName) {
-            try {
-                const binaryString = window.atob(base64Data);
-                const len = binaryString.length;
-                const bytes = new Uint8Array(len);
-                for (let i = 0; i < len; i++) bytes[i] = binaryString.charCodeAt(i);
-                const parser = new SkyBinaryParser(bytes.buffer);
-                const jsonData = parser.parse();
-                currentJsonData = jsonData;
-                currentLevelName = levelName;
-                switchMapBtn.style.display = "block"; 
-                actionBar.style.display = "flex";
-                processData(jsonData);
-                importApkBtn.innerText = "📱 读取已安装应用";
-                playSound('success');
-            } catch (err) {
-                console.error(err);
-                alert("解析失败：" + err.message);
-                importApkBtn.innerText = "📱 读取已安装应用";
-                listContainer.innerHTML = "";
-            }
-        };
-
-        switchMapBtn.addEventListener('click', () => {
-            playSound('tap');
-            if (currentApkPath) {
-                modalTitle.innerText = "读取地图中...";
-                appListContainer.innerHTML = `<div style="text-align:center; padding: 20px; color:#00ffaa;">正在扫描 APK (含分包) 地图...</div>`;
-                nativeAppModal.classList.add('show');
-                window.AndroidNative.getApkLevels(currentApkPath);
-            } else {
-                alert("请先读取 APK 文件");
-            }
-        });
-
-        exportJsonBtn.addEventListener('click', () => {
-            if (!currentJsonData || !currentLevelName) return;
-            playSound('tap');
-            const jsonStr = JSON.stringify(currentJsonData, null, 2);
-            const fileName = currentLevelName + "_Objects.level.json";
-            if (window.AndroidNative && window.AndroidNative.exportJson) {
-                window.AndroidNative.exportJson(fileName, jsonStr);
-            } else {
-                const blob = new Blob([jsonStr], { type: "application/json" });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url; a.download = fileName; a.click();
-                URL.revokeObjectURL(url);
-                showToast("JSON 已下载");
-            }
-        });
-
-        function processData(data) { 
-            parsedData.enabled = [];
-            parsedData.disabled = [];
-            const bstNodes = data.BSTNodes || {};
-            for (let key in bstNodes) {
-                let node = bstNodes[key];
-                if (!node || !node.LevelLink) continue;
-                let link = node.LevelLink;
-                let tf = link.transform;
-                if (!tf) continue;
-                let mx = 0, my = 0, mz = 0;
-                try {
-                    if (Array.isArray(tf) && tf.length >= 4) {
-                        mx = parseFloat(tf[3][0]); my = parseFloat(tf[3][1]); mz = parseFloat(tf[3][2]);
-                        if (mx === 0 && my === 0 && mz === 0) {
-                            mx = parseFloat(tf[0][3]); my = parseFloat(tf[1][3]); mz = parseFloat(tf[2][3]);
-                        }
-                    }
-                } catch (e) { continue; }
-                if (mx === 0 && my === 0 && mz === 0) continue;
-                let translatedLevel = translateLevel(link.levelName || "未知");
-                let item = { 
-                    name: link.linkName || "未知", 
-                    level: translatedLevel, 
-                    x: mx.toFixed(1), z: my.toFixed(1), y: mz.toFixed(1) 
-                };
-                if (link.enabled === true || link.enabled === 1 || link.enabled === "true") {
-                    parsedData.enabled.push(item);
-                } else {
-                    parsedData.disabled.push(item);
-                }
-            }
-            searchBar.style.display = "block";
-            tabs.style.display = "flex";
-            tabAvail.innerText = `可用 (${parsedData.enabled.length})`;
-            tabDis.innerText = `禁用 (${parsedData.disabled.length})`;
-            switchTab('enabled');
-        }
-
-        tabAvail.addEventListener('click', () => { playSound('tab'); switchTab('enabled'); });
-        tabDis.addEventListener('click', () => { playSound('tab'); switchTab('disabled'); });
-
-        function switchTab(type) {
-            currentTab = type;
-            if (type === 'enabled') { tabAvail.className = "tab-btn active-avail"; tabDis.className = "tab-btn"; } 
-            else { tabAvail.className = "tab-btn"; tabDis.className = "tab-btn active-dis"; }
-            renderList();
-        }
-
-        let searchTimer;
-        searchInput.addEventListener('input', () => { btnClear.style.display = searchInput.value ? "block" : "none"; clearTimeout(searchTimer); searchTimer = setTimeout(renderList, 100); });
-        btnClear.addEventListener('click', () => { searchInput.value = ""; btnClear.style.display = "none"; renderList(); });
-
-        function renderList() {
-            const fragment = document.createDocumentFragment();
-            let sourceData = currentTab === 'enabled' ? parsedData.enabled : parsedData.disabled;
-            let keyword = searchInput.value.trim().toLowerCase();
-            if (keyword) sourceData = sourceData.filter(item => item.name.toLowerCase().includes(keyword) || item.level.toLowerCase().includes(keyword));
-            if (sourceData.length === 0) { 
-                listContainer.innerHTML = `<div style="text-align:center; color:#666; margin-top:50px;">没有找到匹配的传送点</div>`; 
-                return; 
-            }
-            sourceData.forEach((item, index) => {
-                let card = document.createElement('div');
-                card.className = `card ${currentTab} card-anim`;
-                card.style.animationDelay = `${Math.min(index * 0.015, 0.3)}s`; 
-                card.innerHTML = `
-                    <div class="card-title">[${currentTab === 'enabled' ? '可用' : '不可用'}] ${item.name}</div>
-                    <div class="card-level">${item.level}</div>
-                    <div class="card-coord">X <span>${item.x}</span> | Z <span>${item.z}</span> | Y <span>${item.y}</span></div>
-                `;
-                bindCardEvents(card, item); fragment.appendChild(card);
-            });
-            listContainer.innerHTML = ""; listContainer.appendChild(fragment);
-        }
-
-        function bindCardEvents(card, item) {
-            let timer; let isSoundPlayed = false;
-            const startPress = (e) => {
-                if (isSoundPlayed) return; isSoundPlayed = true; setTimeout(() => { isSoundPlayed = false; }, 150);
-                playSound('tap'); createRipple(e, card);
-                timer = setTimeout(() => { playSound('success'); copyToClipboard(item); }, 1000);
-            };
-            const endPress = () => clearTimeout(timer);
-            card.addEventListener('pointerdown', startPress); card.addEventListener('pointerup', endPress); card.addEventListener('pointerleave', endPress); card.addEventListener('pointercancel', endPress);
-            if (!window.PointerEvent) { card.addEventListener('touchstart', startPress, {passive: true}); card.addEventListener('touchend', endPress); card.addEventListener('touchmove', endPress); }
-        }
-
-        function createRipple(event, card) {
-            const rect = card.getBoundingClientRect(); let x, y;
-            if (event.clientX !== undefined) { x = event.clientX - rect.left; y = event.clientY - rect.top; } 
-            else if (event.touches && event.touches.length > 0) { x = event.touches[0].clientX - rect.left; y = event.touches[0].clientY - rect.top; } else { return; }
-            const ripple = document.createElement('div'); ripple.className = 'ripple';
-            ripple.style.left = `${x}px`; ripple.style.top = `${y}px`; ripple.style.width = ripple.style.height = '150px'; ripple.style.marginLeft = '-75px'; ripple.style.marginTop = '-75px';
-            card.appendChild(ripple); setTimeout(() => { if (ripple.parentNode) ripple.parentNode.removeChild(ripple); }, 400);
-        }
-
-        function copyToClipboard(item) {
-            const text = `${item.name} | 目的地: ${item.level} | 坐标: X ${item.x}, Z ${item.z}, Y ${item.y}`;
-            if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(showToast);
-            else {
-                let textArea = document.createElement("textarea"); textArea.value = text; textArea.style.position = "fixed";
-                document.body.appendChild(textArea); textArea.focus(); textArea.select();
-                try { document.execCommand('copy'); showToast(); } catch (err) {}
-                document.body.removeChild(textArea);
-            }
-        }
-
-        function showToast(msg = "已复制到剪贴板！") { if (navigator.vibrate) navigator.vibrate([30, 50, 30]); toast.innerText = msg; toast.classList.add('show'); setTimeout(() => { toast.classList.remove('show'); }, 2000); }
-    </script>
+function fmt(n) { return (typeof n === 'number' && isFinite(n)) ? n.toFixed(1) : '0.0'; }
+function escapeHtml(s) { return String(s||'').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+function toNum(v) { if (v === undefined || v === null) return 0; if (typeof v === 'number') return isFinite(v) ? v : 0; if (typeof v === 'string') { var n = parseFloat(v); return isFinite(n) ? n : 0; } return 0; }
+window.onerror = function (msg, src, line, col) { var bar = document.getElementById('err-bar'); if (bar) { bar.style.display = 'block'; bar.textContent = 'JS错误: ' + msg + ' @' + line + ':' + col; } return false; };
+</script>
 </body>
 </html>

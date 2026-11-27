@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>悬浮窗</title>
+<style>
+body { background: #0B0F19; color: #F3F4F6; font-family: sans-serif; margin: 0; padding: 8px; font-size: 12px; user-select: none; }
+.header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.title { color: #06B6D4; font-weight: bold; font-size: 14px; }
+.btn { background: rgba(6,182,212,0.2); border: 1px solid #06B6D4; color: #06B6D4; padding: 4px 8px; border-radius: 6px; cursor: pointer; }
+.tabs { display: flex; gap: 8px; margin-bottom: 8px; }
+.tab { flex: 1; text-align: center; padding: 6px; border-radius: 6px; background: rgba(255,255,255,0.05); color: #9CA3AF; cursor: pointer; font-weight: bold;}
+.tab.active.avail { background: rgba(52,211,153,0.2); color: #34D399; border: 1px solid #34D399; }
+.tab.active.dis { background: rgba(244,63,94,0.2); color: #F43F5E; border: 1px solid #F43F5E; }
+
+.list { max-height: 400px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.list::-webkit-scrollbar { width: 4px; }
+.list::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 2px; }
+.card { background: #161E30; padding: 8px; border-radius: 8px; border-left: 3px solid #666; }
+.card.avail { border-left-color: #34D399; }
+.card.dis { border-left-color: #F43F5E; opacity: 0.7; }
+.name { font-weight: bold; margin-bottom: 4px; color: #E8ECF8; }
+.dest { font-size: 11px; color: #9CA3AF; margin-bottom: 4px; }
+.coord { font-family: monospace; color: #06B6D4; }
+.card.dis .coord { color: #F43F5E; }
+.loading { text-align: center; padding: 20px; color: #9CA3AF; }
+</style>
+</head>
+<body>
+  <div class="header">
+    <div class="title">SkyPortal 悬浮窗</div>
+    <div class="btn" onclick="Native.closeOverlay()">关闭</div>
+  </div>
+  <div class="tabs">
+    <div class="tab active avail" id="tab-avail" onclick="switchTab(true)">可用</div>
+    <div class="tab" id="tab-dis" onclick="switchTab(false)">禁用</div>
+  </div>
+  <div class="list" id="list">
+    <div class="loading">正在抓取当前游戏数据...</div>
+  </div>
+
+<script>
+var showAvail = true;
+var points = { avail: [], dis: [] };
+
+// 原生桥接
+var Native = {
+  copy: function(text) { if(window.AndroidNative) AndroidNative.copyText(text); },
+  closeOverlay: function() { if(window.AndroidNative) AndroidNative.closeOverlay(); },
+  getCurrentApp: function() {
+    if(window.AndroidNative) {
+      var pkg = AndroidNative.getCurrentForegroundApp();
+      if(pkg) AndroidNative.getApkLevels(pkg);
+      else document.getElementById('list').innerHTML = '<div class="loading">未检测到前台游戏</div>';
+    }
+  }
+};
+
+// 页面加载时，立刻抓取当前进程包名
+window.onload = function() { setTimeout(Native.getCurrentApp, 500); };
+
+function switchTab(isAvail) {
+  showAvail = isAvail;
+  document.getElementById('tab-avail').className = isAvail ? 'tab active avail' : 'tab';
+  document.getElementById('tab-dis').className = !isAvail ? 'tab active dis' : 'tab';
+  render();
+}
+
+function render() {
+  var list = showAvail ? points.avail : points.dis;
+  var c = document.getElementById('list');
+  if (!list.length) { c.innerHTML = '<div class="loading">暂无数据</div>'; return; }
+  
+  var html = '';
+  for (var i=0; i<list.length; i++) {
+    var p = list[i];
+    var cls = p.available ? 'avail' : 'dis';
+    var dest = p.levelName || '未知';
+    html += '<div class="card ' + cls + '" onclick="Native.copy(\'' + p.linkName + ' | 坐标：X ' + p.x + ', Z ' + p.z + ', Y ' + p.y + '\')">';
+    html += '<div class="name">' + (p.linkName || '未知节点') + '</div>';
+    html += '<div class="dest">目的地：' + dest + '</div>';
+    html += '<div class="coord">X ' + p.x + ' | Z ' + p.z + ' | Y ' + p.y + '</div>';
+    html += '</div>';
+  }
+  c.innerHTML = html;
+}
+
+// 原生返回解析结果
+window.receiveFloatData = function(jsonStr) {
+  try {
+    var data = JSON.parse(jsonStr);
+    var links = [];
+    (function walk(obj) {
+      if (!obj || typeof obj !== 'object') return;
+      if (obj.LevelLink) { links.push(obj.LevelLink); return; }
+      for (var k in obj) walk(obj[k]);
+    })(data);
+
+    points.avail = []; points.dis = [];
+    for (var i=0; i<links.length; i++) {
+      var p = links[i];
+      var x=0,y=0,z=0;
+      if (Array.isArray(p.transform) && p.transform.length >= 4) {
+        var row = p.transform[3];
+        if (Array.isArray(row) && row.length >= 3) { x=parseFloat(row[0])||0; y=parseFloat(row[1])||0; z=parseFloat(row[2])||0; }
+      }
+      if (x===0 && y===0 && z===0 && p.linkName==='classes') continue;
+      var pt = { linkName: p.linkName||'未知', levelName: p.levelName||'未知', available: p.enabled!==false, x: x, y: y, z: z };
+      if (pt.available) points.avail.push(pt); else points.dis.push(pt);
+    }
+    render();
+  } catch(e) { document.getElementById('list').innerHTML = '<div class="loading">解析失败</div>'; }
+};
+</script>
+</body>
+</html>

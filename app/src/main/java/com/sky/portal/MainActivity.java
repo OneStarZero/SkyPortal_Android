@@ -1,6 +1,7 @@
 package com.sky.portal;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
@@ -10,9 +11,11 @@ import android.graphics.Canvas;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
@@ -20,6 +23,7 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -45,6 +49,7 @@ public class MainActivity extends Activity {
     
     private String pendingJsonContent = null;
     private static final int REQUEST_CODE_CREATE_DOCUMENT = 1002;
+    private static final int REQ_OVERLAY = 2001;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -107,6 +112,12 @@ public class MainActivity extends Activity {
                 }
             }
             pendingJsonContent = null;
+        } else if (requestCode == REQ_OVERLAY) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && Settings.canDrawOverlays(this)) {
+                startService(new Intent(this, FloatingWindowService.class));
+            } else {
+                Toast.makeText(this, "未授予悬浮窗权限", Toast.LENGTH_SHORT).show();
+            }
         } else {
             super.onActivityResult(requestCode, resultCode, data);
         }
@@ -229,7 +240,6 @@ public class MainActivity extends Activity {
             startActivityForResult(intent, REQUEST_CODE_CREATE_DOCUMENT);
         }
 
-        // 保存词典
         @JavascriptInterface
         public void saveDictLocally(String jsonStr) {
             try {
@@ -240,7 +250,6 @@ public class MainActivity extends Activity {
             } catch (Exception e) { e.printStackTrace(); }
         }
 
-        // 读取词典
         @JavascriptInterface
         public String getLocalDict() {
             try {
@@ -260,16 +269,46 @@ public class MainActivity extends Activity {
             }
         }
 
-        // 🌟 新增：打开系统浏览器用于下载更新
         @JavascriptInterface
         public void openBrowser(String url) {
             try {
                 Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 getApplicationContext().startActivity(intent);
-            } catch (Exception e) {
-                e.printStackTrace();
+            } catch (Exception e) { e.printStackTrace(); }
+        }
+
+        /* ======= 新增：复制文本、震动、悬浮窗 ======= */
+        @JavascriptInterface
+        public void copyText(String text) {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("coord", text));
+            mainHandler.post(() -> Toast.makeText(MainActivity.this, "已复制坐标", Toast.LENGTH_SHORT).show());
+        }
+
+        @JavascriptInterface
+        public void vibrate(int ms) {
+            android.os.Vibrator v = (android.os.Vibrator) getSystemService(VIBRATOR_SERVICE);
+            if (v != null) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    v.vibrate(android.os.VibrationEffect.createOneShot(ms, android.os.VibrationEffect.DEFAULT_AMPLITUDE));
+                } else {
+                    v.vibrate(ms);
+                }
             }
+        }
+
+        @JavascriptInterface
+        public void openOverlay() {
+            mainHandler.post(() -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(MainActivity.this)) {
+                    Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()));
+                    startActivityForResult(intent, REQ_OVERLAY);
+                } else {
+                    startService(new Intent(MainActivity.this, FloatingWindowService.class));
+                    Toast.makeText(MainActivity.this, "悬浮窗已开启", Toast.LENGTH_SHORT).show();
+                }
+            });
         }
 
         private Bitmap drawableToBitmap(Drawable drawable) {
@@ -281,4 +320,4 @@ public class MainActivity extends Activity {
             return bitmap;
         }
     }
-                    }
+}
